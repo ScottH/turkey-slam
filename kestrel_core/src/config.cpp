@@ -320,6 +320,11 @@ void visit(V& v, MappingConfig& c) {
   v.field("voxel_rebuild_translation_m", c.voxel_rebuild_translation_m);
   v.field("voxel_rebuild_rotation_deg", c.voxel_rebuild_rotation_deg);
   v.field("fix_loaded_map", c.fix_loaded_map);
+  v.field("band_enable", c.band_enable);
+  v.field("band_min_height_m", c.band_min_height_m);
+  v.field("band_max_height_m", c.band_max_height_m);
+  v.field("floor_z", c.floor_z);
+  v.field("zones_path", c.zones_path);
 }
 
 template <class V>
@@ -445,6 +450,8 @@ std::vector<std::string> Config::validate() const {
 
   // Mapping
   require(mapping.voxel_size_m > 0.005, "mapping.voxel_size_m must be > 5 mm");
+  require(mapping.band_max_height_m > mapping.band_min_height_m,
+          "mapping.band_max_height_m must be above band_min_height_m");
   require(mapping.grid_max_height_m > mapping.grid_min_height_m,
           "mapping.grid_max_height_m must exceed grid_min_height_m");
   auto is_prob = [](double x) { return x > 0.0 && x < 1.0; };

@@ -4,6 +4,8 @@
 
 #include "kestrel/slam_system.hpp"
 
+#include "kestrel/mapping/map_filter.hpp"
+
 #include <filesystem>
 #include <stdexcept>
 
@@ -27,7 +29,11 @@ SlamSystem::SlamSystem(const Config& config) : config_(config), odometry_(config
       config.loop_closure,
       std::shared_ptr<const StereoRig>(&odometry_.rig(), [](const StereoRig*) {}),
       std::move(recognizer), config.mapping);
-  if (!config.mapping.map_path.empty()) loadMap(config.mapping.map_path);
+  if (!config.mapping.map_path.empty()) {
+    loadMap(config.mapping.map_path);
+  } else if (!config.mapping.zones_path.empty()) {
+    loop_closer_->setZones(loadZones(config.mapping.zones_path));
+  }
 }
 
 void SlamSystem::loadMap(const std::string& path) {
@@ -36,6 +42,10 @@ void SlamSystem::loadMap(const std::string& path) {
   loop_closer_->loadMap(loadKeyframeMap(path), config_.mapping.fix_loaded_map);
   // The voxel map of the previous session(s), if saved: its changes are then detected too.
   if (std::filesystem::exists(path + ".voxels.ot")) loop_closer_->loadVoxels(path + ".voxels.ot");
+  // Exclusion zones (M12): configured, or kept next to the map.
+  const std::string zones =
+      !config_.mapping.zones_path.empty() ? config_.mapping.zones_path : path + ".zones.yaml";
+  if (std::filesystem::exists(zones)) loop_closer_->setZones(loadZones(zones));
   KLOG_INFO("map loaded from " << path);
 }
 

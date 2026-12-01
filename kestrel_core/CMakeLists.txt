@@ -59,6 +59,7 @@ add_library(kestrel_core
   src/imu.cpp
   src/keyframe_covariance.cpp
   src/keyframe_map.cpp
+  src/map_filter.cpp
   src/loop_closer.cpp
   src/odometry.cpp
   src/persistence_filter.cpp
@@ -139,6 +140,7 @@ if(KESTREL_BUILD_TESTS)
     test_keyframe_map
     test_lifelong
     test_loop_closure
+    test_map_filter
     test_persistence
     test_stereo_rig
     test_vio_estimator

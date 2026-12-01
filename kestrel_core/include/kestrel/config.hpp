@@ -254,6 +254,19 @@ struct MappingConfig {
   std::string map_path;           ///< map to load at start-up (empty → none)
   /// Localize in the loaded map without changing it (true), or let this session refine it.
   bool fix_loaded_map = true;
+
+  // Long-term operation in changing spaces (M12, kestrel/mapping/map_filter.hpp). Map points may
+  // anchor loop closures / relocalizations, and are kept in the stored map, only inside the
+  // HEIGHT BAND above the floor and outside EXCLUSION ZONES.
+  bool band_enable = false;
+  double band_min_height_m = 1.83;  ///< 6 ft: people, carts and pallet stacks stay below
+  double band_max_height_m = std::numeric_limits<double>::infinity();  ///< upper limit
+  /// Floor height in the map frame [m]. NaN: estimated (voxel map if enabled, else the map's
+  /// own points), refreshed every few seconds. On a robot: the known mount height below the
+  /// first base pose.
+  double floor_z = std::numeric_limits<double>::quiet_NaN();
+  /// Exclusion zones file. Empty: `<map>.zones.yaml` next to a loaded map, if it exists.
+  std::string zones_path;
 };
 
 /// The complete configuration.

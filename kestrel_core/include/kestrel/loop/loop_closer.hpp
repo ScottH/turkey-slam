@@ -71,6 +71,7 @@
 #include "kestrel/loop/place_recognizer.hpp"
 #include "kestrel/map/keyframe_map.hpp"
 #include "kestrel/mapping/persistence_observer.hpp"
+#include "kestrel/mapping/map_filter.hpp"
 #include "kestrel/mapping/voxel_map.hpp"
 #include "kestrel/sensors/stereo_rig.hpp"
 
@@ -155,6 +156,7 @@ class LoopCloser {
   struct MapPoint {
     gtsam::Point3 p;
     float persistence;
+    MapFilter::Verdict verdict = MapFilter::Verdict::kKeep;  ///< M12 height band / zones
   };
   std::vector<MapPoint> mapPoints() const;
 
@@ -192,8 +194,17 @@ class LoopCloser {
   /// failure).
   /// `covariance` (optional): of the BODY-frame relative pose T_mb_qb, 6×6 [rotation,
   /// translation] in GTSAM's tangent space, from the PnP inliers (see LoopClosureConfig).
+  /// `T_map_matchcam` (optional): the match camera's pose in the map; with it, only points the
+  /// map filter keeps (height band, outside exclusion zones; M12) may anchor the PnP.
   int verify(const KeyframeFeatures& match, const KeyframeFeatures& query,
-             gtsam::Pose3* T_matchcam_querycam, gtsam::Matrix6* covariance = nullptr) const;
+             gtsam::Pose3* T_matchcam_querycam, gtsam::Matrix6* covariance = nullptr,
+             const gtsam::Pose3* T_map_matchcam = nullptr) const;
+
+  // --- long-term operation in changing spaces (M12) ---------------------------------------------
+  const MapFilter& mapFilter() const { return filter_; }
+  void setZones(std::vector<Zone> zones);
+  /// Per keyframe (in the map): share of its 3-D points the height band / zones keep.
+  std::vector<double> keepRatios() const;
 
   /// Adds a loop constraint between two known keyframes and re-optimizes (also used by tests).
   /// Returns false if the pose graph rejected it as inconsistent (see loop_max_chi2).
@@ -226,6 +237,8 @@ class LoopCloser {
   /// Rebuilds the voxel map if loop corrections moved integrated keyframes enough.
   void maybeRebuildVoxels(double t, bool force);
   void refreshMapPoints(double t);
+  /// Re-estimates the floor (voxel map, else the map's points) every few seconds (M12).
+  void updateFloor(double t);
   void addOdometryNode(const Record& record);
   MapEdge odometryEdge(const Record& from, const Record& to) const;
   /// Relocalization step for a verified candidate in the loaded map (see class comment).
@@ -244,6 +257,9 @@ class LoopCloser {
   mutable std::mutex voxel_mutex_;  ///< guards voxels_, events_, rebuilds_
   std::vector<ChangeEvent> events_;
   int rebuilds_ = 0;
+  MapFilter filter_;                 ///< M12; floor and zones change, guarded by state_mutex_
+  double last_floor_t_ = -1e18;
+  std::vector<double> keep_ratios_;  ///< guarded by state_mutex_
   double last_rebuild_s_ = 0.0;
   std::vector<double> integration_ms_;  ///< guarded by voxel_mutex_
   double last_voxel_t_ = -1e18, last_rebuild_check_t_ = -1e18, last_points_t_ = -1e18;

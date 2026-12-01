@@ -106,6 +106,29 @@ double slope(const std::vector<std::pair<double, double>>& xy) {
   return sxx > 0 ? sxy / sxx : 0.0;
 }
 
+double percentile(std::vector<double> v, double p);
+
+/// M12 statistics: floor, and how much of each keyframe's 3-D structure the height band keeps.
+std::string bandStats(const kestrel::SlamSystem& slam, const kestrel::Config& config) {
+  std::ostringstream s;
+  const auto* lc = slam.loopCloser();
+  const bool on = config.mapping.band_enable;
+  s << "{\"enabled\": " << (on ? "true" : "false");
+  if (lc) {
+    const auto floor = lc->mapFilter().floor();
+    const auto r = lc->keepRatios();
+    double mean = 0;
+    for (const double x : r) mean += x;
+    s << ", \"floor_z\": " << (floor ? *floor : -999.0) << ", \"zones\": "
+      << lc->mapFilter().zones().size() << ", \"keyframes\": " << r.size()
+      << ", \"keep_ratio_mean\": " << (r.empty() ? -1.0 : mean / r.size())
+      << ", \"keep_ratio_p10\": " << (r.empty() ? -1.0 : percentile(r, 0.1))
+      << ", \"keep_ratio_min\": " << (r.empty() ? -1.0 : percentile(r, 0.0));
+  }
+  s << "}";
+  return s.str();
+}
+
 double percentile(std::vector<double> v, double p) {
   if (v.empty()) return 0.0;
   std::sort(v.begin(), v.end());
@@ -338,9 +361,26 @@ int main(int argc, char** argv) {
           all_changes.insert(all_changes.end(), snap.events.begin(), snap.events.end());
           viz->logVoxelMap(t, snap.occupied, snap.voxel_size, snap.grid);
           viz->logChanges(t, snap.events, snap.voxel_size);
-          std::vector<std::pair<gtsam::Point3, float>> pts;
-          for (const auto& mp : lc->mapPoints()) pts.emplace_back(mp.p, mp.persistence);
+          std::vector<std::pair<gtsam::Point3, float>> pts, filtered;
+          Eigen::Vector4d extent(1e9, 1e9, -1e9, -1e9);
+          for (const auto& mp : lc->mapPoints()) {
+            extent = Eigen::Vector4d(std::min(extent[0], mp.p.x()), std::min(extent[1], mp.p.y()),
+                                     std::max(extent[2], mp.p.x()), std::max(extent[3], mp.p.y()));
+            using V = kestrel::MapFilter::Verdict;
+            if (mp.verdict == V::kKeep || mp.verdict == V::kNoDepth) {
+              pts.emplace_back(mp.p, mp.persistence);
+            } else {
+              filtered.emplace_back(mp.p, mp.verdict == V::kBelowBand   ? 1.0f
+                                          : mp.verdict == V::kAboveBand ? 2.0f
+                                                                        : 3.0f);
+            }
+          }
           viz->logMapPoints(t, pts);
+          const auto& mf = lc->mapFilter();
+          if (mf.bandEnabled() || !mf.zones().empty()) {
+            viz->logMapFilter(t, filtered, mf.zones(), mf.floor(), config.mapping.band_min_height_m,
+                              config.mapping.band_max_height_m, extent);
+          }
           int alive = 0, pruned = 0;
           lc->pointCounts(&alive, &pruned);
           std::ostringstream js;
@@ -402,10 +442,11 @@ int main(int argc, char** argv) {
           << "\nproperty float x\nproperty float y\nproperty float z\nend_header\n";
       for (const auto& v : voxels.occupied) ply << v.x() << ' ' << v.y() << ' ' << v.z() << '\n';
       std::ofstream ch(out_dir / "changes.txt");
-      ch << "# t x y z appeared\n" << std::fixed;
+      ch << "# t x y z appeared expected\n" << std::fixed;
       for (const auto& e : all_changes) {
         ch << std::setprecision(6) << e.t << ' ' << std::setprecision(3) << e.center.x() << ' '
-           << e.center.y() << ' ' << e.center.z() << ' ' << (e.appeared ? 1 : 0) << '\n';
+           << e.center.y() << ' ' << e.center.z() << ' ' << (e.appeared ? 1 : 0) << ' '
+           << (e.expected ? 1 : 0) << '\n';
       }
 #ifdef KESTREL_WITH_FOXGLOVE
       if (viz && end > start_frame) {
@@ -466,6 +507,7 @@ int main(int argc, char** argv) {
         << ",\n  \"injected_frames\": " << overlay_frames
         << ",\n  \"map_loaded\": " << (load_map.empty() ? "false" : "true")
         << ",\n  \"relocalized_after_s\": " << relocalized_after
+        << ",\n  \"band\": " << bandStats(slam, config)
         << ",\n  \"voxels\": {\"occupied\": " << voxels.occupied.size()
         << ", \"scans\": " << voxels.scans << ", \"appeared\": " << voxels.appeared
         << ", \"disappeared\": " << voxels.disappeared << ", \"rebuilds\": " << voxels.rebuilds

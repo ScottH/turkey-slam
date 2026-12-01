@@ -188,6 +188,9 @@ struct FoxgloveVisualizer::Impl {
     map_points.emplace(
         must(fm::PointCloudChannel::create("/map/points", context), "channel map points"));
     grid.emplace(must(fm::GridChannel::create("/map/grid", context), "channel grid"));
+    filtered_points.emplace(must(fm::PointCloudChannel::create("/map/filtered_points", context),
+                                 "channel filtered points"));
+    band.emplace(must(fm::SceneUpdateChannel::create("/map/band", context), "channel band"));
     changes.emplace(must(fm::SceneUpdateChannel::create("/map/changes", context), "channel"));
     const foxglove::Schema mschema{"kestrel.MapStats", "jsonschema",
                                    reinterpret_cast<const std::byte*>(kMapStatsSchema),
@@ -223,7 +226,8 @@ struct FoxgloveVisualizer::Impl {
   std::optional<fm::SceneUpdateChannel> loops;
   std::optional<fm::SceneUpdateChannel> factors;
   std::optional<foxglove::RawChannel> factor_stats;
-  std::optional<fm::PointCloudChannel> voxels, map_points;
+  std::optional<fm::PointCloudChannel> voxels, map_points, filtered_points;
+  std::optional<fm::SceneUpdateChannel> band;
   std::optional<fm::GridChannel> grid;
   std::optional<fm::SceneUpdateChannel> changes;
   std::optional<foxglove::RawChannel> map_stats;
@@ -490,6 +494,72 @@ void FoxgloveVisualizer::logMapPoints(double t,
     std::memcpy(cloud.data.data() + i * 16, v, 16);
   }
   impl_->map_points->log(cloud, toNs(t));
+}
+
+void FoxgloveVisualizer::logMapFilter(double t,
+                                      const std::vector<std::pair<gtsam::Point3, float>>& filtered,
+                                      const std::vector<Zone>& zones, std::optional<double> floor,
+                                      double band_min, double band_max,
+                                      const Eigen::Vector4d& extent) {
+  std::lock_guard<std::mutex> lock(impl_->mutex);
+  using NT = fm::PackedElementField::NumericType;
+  fm::PointCloud cloud;
+  cloud.timestamp = stamp(t);
+  cloud.frame_id = "map";
+  cloud.point_stride = 16;  // x, y, z, reason
+  cloud.fields = {{"x", 0, NT::FLOAT32},
+                  {"y", 4, NT::FLOAT32},
+                  {"z", 8, NT::FLOAT32},
+                  {"reason", 12, NT::FLOAT32}};
+  cloud.data.resize(filtered.size() * 16);
+  for (std::size_t i = 0; i < filtered.size(); ++i) {
+    const float v[4] = {static_cast<float>(filtered[i].first.x()),
+                        static_cast<float>(filtered[i].first.y()),
+                        static_cast<float>(filtered[i].first.z()), filtered[i].second};
+    std::memcpy(cloud.data.data() + i * 16, v, 16);
+  }
+  impl_->filtered_points->log(cloud, toNs(t));
+
+  fm::SceneUpdate update;
+  const double cx = 0.5 * (extent[0] + extent[2]), cy = 0.5 * (extent[1] + extent[3]);
+  const double sx = std::max(0.1, extent[2] - extent[0]), sy = std::max(0.1, extent[3] - extent[1]);
+  auto plane = [&](const std::string& id, double z, const fm::Color& c) {
+    fm::SceneEntity e;
+    e.timestamp = stamp(t);
+    e.frame_id = "map";
+    e.id = id;
+    fm::CubePrimitive cube;
+    fm::Pose pose;
+    pose.position = fm::Vector3{cx, cy, z};
+    pose.orientation = fm::Quaternion{0, 0, 0, 1};
+    cube.pose = pose;
+    cube.size = fm::Vector3{sx, sy, 0.005};
+    cube.color = c;
+    e.cubes.push_back(cube);
+    update.entities.push_back(std::move(e));
+  };
+  if (floor) {
+    plane("floor", *floor, colour(0.6, 0.6, 0.6, 0.25));
+    plane("band_min", *floor + band_min, colour(0.2, 0.8, 0.3, 0.18));
+    if (std::isfinite(band_max)) plane("band_max", *floor + band_max, colour(0.2, 0.5, 0.9, 0.18));
+  }
+  for (std::size_t i = 0; i < zones.size(); ++i) {
+    fm::SceneEntity e;
+    e.timestamp = stamp(t);
+    e.frame_id = "map";
+    e.id = "zone_" + std::to_string(i);
+    fm::LinePrimitive line;
+    line.type = fm::LinePrimitive::LineType::LINE_LOOP;
+    line.thickness = 3.0;
+    line.scale_invariant = true;
+    line.color = colour(1.0, 0.55, 0.0, 0.9);
+    const double z = floor ? *floor + 0.02 : 0.0;
+    for (const auto& v : zones[i].polygon) line.points.push_back(fm::Point3{v.x(), v.y(), z});
+    e.lines.push_back(std::move(line));
+    e.metadata.push_back({"zone", zones[i].name});
+    update.entities.push_back(std::move(e));
+  }
+  impl_->band->log(update, toNs(t));
 }
 
 void FoxgloveVisualizer::logMapStats(double t, const std::string& json) {
