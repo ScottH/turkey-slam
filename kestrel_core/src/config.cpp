@@ -332,6 +332,7 @@ void visit(V& v, MappingConfig& c) {
   v.field("grid_floor_z", c.grid_floor_z);
   v.field("voxel_rebuild_translation_m", c.voxel_rebuild_translation_m);
   v.field("voxel_rebuild_rotation_deg", c.voxel_rebuild_rotation_deg);
+  v.field("voxel_rebuild_scans_per_keyframe", c.voxel_rebuild_scans_per_keyframe);
   v.field("fix_loaded_map", c.fix_loaded_map);
   v.field("band_enable", c.band_enable);
   v.field("band_min_height_m", c.band_min_height_m);

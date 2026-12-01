@@ -32,7 +32,7 @@ this file tracks *what is done* and *what is next*.
 | M8 | Voxel map & change detection | ✅ merged (PR #13); D13/D15 recordings pending |
 | M9 | ROS 2 node & Nav2 integration | 🟡 node built, replay = offline runner (CI); live camera + robot (F1/F2) pending |
 | M10 | Benchmarking, tuning, Jetson performance | ⬜ |
-| M11 | Tutorial chapters per module | ⬜ (theory chapters done) |
+| M11 | Tutorial chapters per module | 🟡 chapters M1–M10 + reproduce walkthrough; exercises with solutions open |
 | M12 | Long-term operation in changing spaces: height-band filter, exclusion zones | 🟡 band + floor detection + zones + zone proposals; D19/D20 validation open |
 | M13 | Ground-robot motion: wheel odometry, standstill, degenerate motion | ⬜ |
 | v1.0 | [Definition of "solid"](#definition-of-solid-v10-release-criteria) met | ⬜ |
@@ -550,8 +550,10 @@ aliasing: repetitive corridors/aisles).
 - [ ] Benchmark a projective integrator on hashed voxel blocks (Bonxai / OpenVDB / wavemap)
       against OctoMap on D13 depth, keeping clamped log-odds and the change state machine
       (📖 HB §5.4.4.3–5.4.4.4, p. 139–141)
-- [ ] Keyframe-anchored voxel submaps that move rigidly with pose-graph corrections instead of
-      full rebuilds (📖 HB §5.5.2, p. 147)
+- [x] Rebuilds without stalls: sliced over keyframes, swap when caught up (MH_04 worst frame
+      23.6 → 2.1 s; theory ch. 10 §8.2)
+- [ ] Keyframe-anchored voxel submaps (📖 HB §5.5.2, p. 147): for unloading distant parts of very
+      large sites; needs change detection across submaps
 
 **Verify**
 - [x] Synthetic: inserted then removed box → appeared then disappeared events (190 / 148, **0
@@ -758,8 +760,8 @@ of guessing.
 ## M11 — Tutorial chapters (per module)
 
 - [x] Theory chapters 01–11 + references
-- [ ] Per-module tutorial chapters linking theory → code → experiments
-- [ ] "Reproduce our results" walkthrough (EuRoC + one D-series bag)
+- [x] Per-module tutorial chapters linking theory → code → experiments (`docs/tutorial/`, M1–M10)
+- [x] "Reproduce our results" walkthrough (`docs/tutorial/00_reproduce.md`; a D-series bag once recorded)
 - [ ] Exercises with solutions branch
 
 ---

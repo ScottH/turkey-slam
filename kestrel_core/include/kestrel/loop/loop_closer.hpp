@@ -55,6 +55,7 @@
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -236,6 +237,8 @@ class LoopCloser {
   void updateVoxels(int id, const std::function<cv::Mat()>& disparity);
   /// Rebuilds the voxel map if loop corrections moved integrated keyframes enough.
   void maybeRebuildVoxels(double t, bool force);
+  /// Advances a sliced voxel rebuild by voxel_rebuild_scans_per_keyframe scans (per keyframe).
+  void stepVoxelRebuild();
   void refreshMapPoints(double t);
   /// Re-estimates the floor (voxel map, else the map's points) every few seconds (M12).
   void updateFloor(double t);
@@ -261,6 +264,7 @@ class LoopCloser {
   double last_floor_t_ = -1e18;
   std::vector<double> keep_ratios_;  ///< guarded by state_mutex_
   double last_rebuild_s_ = 0.0;
+  std::chrono::steady_clock::time_point rebuild_started_;
   std::vector<double> integration_ms_;  ///< guarded by voxel_mutex_
   double last_voxel_t_ = -1e18, last_rebuild_check_t_ = -1e18, last_points_t_ = -1e18;
   std::vector<MapPoint> map_points_;  ///< guarded by state_mutex_
