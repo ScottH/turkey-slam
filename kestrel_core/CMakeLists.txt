@@ -104,6 +104,8 @@ add_executable(run_vio apps/run_vio.cpp)
 target_link_libraries(run_vio PRIVATE kestrel_core)
 add_executable(train_vocabulary apps/train_vocabulary.cpp)
 target_link_libraries(train_vocabulary PRIVATE kestrel_core)
+add_executable(kestrel_zones apps/kestrel_zones.cpp)
+target_link_libraries(kestrel_zones PRIVATE kestrel_core)
 
 # Optional: Foxglove visualization (live WebSocket + MCAP). Built when the Foxglove SDK is found
 # (the dev image ships it in /opt/foxglove-sdk); kestrel_core itself never depends on it.
@@ -167,7 +169,7 @@ install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated/ DESTINATION include)
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 install(TARGETS kestrel_core EXPORT kestrel_coreTargets
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-install(TARGETS kestrel_info run_frontend run_vio train_vocabulary RUNTIME DESTINATION lib/${PROJECT_NAME})
+install(TARGETS kestrel_info run_frontend run_vio train_vocabulary kestrel_zones RUNTIME DESTINATION lib/${PROJECT_NAME})
 
 if(ament_cmake_FOUND)
   ament_export_targets(kestrel_coreTargets HAS_LIBRARY_TARGET)

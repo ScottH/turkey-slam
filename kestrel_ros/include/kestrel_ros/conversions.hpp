@@ -13,6 +13,7 @@
 #include <geometry_msgs/msg/transform.hpp>
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <map>
+#include <optional>
 #include <nav_msgs/msg/occupancy_grid.hpp>
 #include <opencv2/core.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
@@ -25,6 +26,7 @@
 
 #include "kestrel/config.hpp"
 #include "kestrel/loop/loop_closer.hpp"
+#include "kestrel/mapping/map_filter.hpp"
 #include "kestrel/mapping/voxel_map.hpp"
 
 namespace kestrel_ros {
@@ -61,6 +63,14 @@ visualization_msgs::msg::MarkerArray changeMarkers(const builtin_interfaces::msg
                                                    const std::string& frame,
                                                    const std::vector<kestrel::ChangeEvent>& events,
                                                    double voxel_size, uint64_t& next_id);
+
+/// M12: exclusion zones as orange outlines on the floor, and the floor / height band limits as
+/// translucent planes over the map's extent (x0, y0, x1, y1).
+visualization_msgs::msg::MarkerArray zoneMarkers(const builtin_interfaces::msg::Time& stamp,
+                                                 const std::string& frame,
+                                                 const std::vector<kestrel::Zone>& zones,
+                                                 std::optional<double> floor, double band_min,
+                                                 double band_max, const Eigen::Vector4d& extent);
 
 /// Pose graph: keyframes as spheres, loop closures as magenta lines.
 visualization_msgs::msg::MarkerArray poseGraphMarkers(const builtin_interfaces::msg::Time& stamp,

@@ -305,6 +305,18 @@
         },
         "/vio/camera": {
           "visible": true
+        },
+        "/map/filtered_points": {
+          "visible": true,
+          "pointSize": 4,
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "colorField": "reason",
+          "minValue": 1,
+          "maxValue": 3
+        },
+        "/map/band": {
+          "visible": true
         }
       },
       "layers": {

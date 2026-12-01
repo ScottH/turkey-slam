@@ -194,6 +194,9 @@ class KestrelNode : public rclcpp::Node {
     landmarks_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/landmarks", 1);
     voxels_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/voxels", 1);
     points_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/map_points", 1);
+    filtered_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/map_points_filtered", 1);
+    zones_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>(
+        "~/zones", rclcpp::QoS(1).reliable().transient_local());
     changes_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("~/changes", 10);
     graph_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("~/pose_graph", 1);
     status_pub_ = create_publisher<kestrel_interfaces::msg::Status>("~/status", 10);
@@ -721,10 +724,35 @@ class KestrelNode : public rclcpp::Node {
     path_pub_->publish(path);
     graph_pub_->publish(poseGraphMarkers(stamp, map_frame_, centres, lc->loops()));
     lc->pointCounts(&points_alive_, &points_pruned_);
-    if (points_pub_->get_subscription_count() > 0) {
-      std::vector<std::pair<gtsam::Point3, float>> pts;
-      for (const auto& mp : lc->mapPoints()) pts.emplace_back(mp.p, mp.persistence);
-      points_pub_->publish(toCloud(stamp, map_frame_, pts, "persistence"));
+    {
+      // M12: kept points (persistence) and the ones the height band / zones filter out (reason:
+      // 1 below the band, 2 above it, 3 in a zone), plus zones and band planes.
+      std::vector<std::pair<gtsam::Point3, float>> pts, filtered;
+      Eigen::Vector4d extent(1e9, 1e9, -1e9, -1e9);
+      for (const auto& mp : lc->mapPoints()) {
+        extent = Eigen::Vector4d(std::min(extent[0], mp.p.x()), std::min(extent[1], mp.p.y()),
+                                 std::max(extent[2], mp.p.x()), std::max(extent[3], mp.p.y()));
+        using V = kestrel::MapFilter::Verdict;
+        if (mp.verdict == V::kKeep || mp.verdict == V::kNoDepth) {
+          pts.emplace_back(mp.p, mp.persistence);
+        } else {
+          filtered.emplace_back(mp.p, mp.verdict == V::kBelowBand   ? 1.0f
+                                      : mp.verdict == V::kAboveBand ? 2.0f
+                                                                    : 3.0f);
+        }
+      }
+      if (points_pub_->get_subscription_count() > 0) {
+        points_pub_->publish(toCloud(stamp, map_frame_, pts, "persistence"));
+      }
+      if (filtered_pub_->get_subscription_count() > 0) {
+        filtered_pub_->publish(toCloud(stamp, map_frame_, filtered, "reason"));
+      }
+      const auto& mf = lc->mapFilter();
+      if (mf.bandEnabled() || !mf.zones().empty()) {
+        zones_pub_->publish(zoneMarkers(stamp, map_frame_, mf.zones(), mf.floor(),
+                                        config_.mapping.band_min_height_m,
+                                        config_.mapping.band_max_height_m, extent));
+      }
     }
     if (!lc->hasVoxels()) return;
     const auto snap = lc->voxelSnapshot();
@@ -932,7 +960,9 @@ class KestrelNode : public rclcpp::Node {
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr landmarks_pub_, voxels_pub_,
       points_pub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr changes_pub_, graph_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr changes_pub_, graph_pub_,
+      zones_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr filtered_pub_;
   rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr grid_pub_;
   rclcpp::Publisher<kestrel_interfaces::msg::Status>::SharedPtr status_pub_;
   rclcpp::Service<kestrel_interfaces::srv::SaveMap>::SharedPtr save_srv_;
