@@ -100,6 +100,17 @@ TEST_F(LoopClosureTest, VerificationRecoversRelativePose) {
   // A different place must not verify.
   const StereoView other = view(makeScene(w_, h_, 99), *rig_, gtsam::Pose3(), depth);
   EXPECT_EQ(closer.verify(closer.describe(other.left, other.right), fb, &T_est), 0);
+
+  // M12: a zone over everything leaves no anchor. That must reject the loop, not crash OpenCV's
+  // matcher on an empty descriptor set (it did on EuRoC with the band at 1.83 m).
+  Zone all;
+  all.name = "everything";
+  all.polygon = {{-100, -100}, {100, -100}, {100, 100}, {-100, 100}};
+  closer.setZones({all});
+  const gtsam::Pose3 T_map_a;
+  EXPECT_EQ(closer.verify(fa, fb, &T_est, nullptr, &T_map_a), 0);
+  closer.setZones({});
+  EXPECT_GE(closer.verify(fa, fb, &T_est, nullptr, &T_map_a), config_.loop_closure.min_inliers);
 }
 
 TEST_F(LoopClosureTest, PoseGraphRemovesInjectedDrift) {

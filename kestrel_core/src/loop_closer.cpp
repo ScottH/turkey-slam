@@ -506,6 +506,9 @@ int LoopCloser::verify(const KeyframeFeatures& match, const KeyframeFeatures& qu
     index.push_back(static_cast<int>(i));
     train.push_back(match.descriptors.row(static_cast<int>(i)));
   }
+  // The band / zones can leave too few (or no) anchors; an empty Mat has no type and OpenCV's
+  // matcher asserts on it (EuRoC, band at 1.83 m).
+  if (train.rows < config_.min_inliers) return 0;
   cv::BFMatcher matcher(cv::NORM_HAMMING);
   std::vector<std::vector<cv::DMatch>> knn;
   matcher.knnMatch(query.descriptors, train, knn, 2);
