@@ -241,6 +241,10 @@
           "timestampMethod": "receiveTime"
         },
         {
+          "value": "/kestrel/status.standstill",
+          "timestampMethod": "receiveTime"
+        },
+        {
           "value": "/kestrel/status.reset",
           "timestampMethod": "receiveTime"
         },
