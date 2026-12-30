@@ -34,8 +34,8 @@
 #include <gtsam/base/Vector.h>
 #include <gtsam/geometry/Pose3.h>
 
-#include <opencv2/core.hpp>
 #include <limits>
+#include <opencv2/core.hpp>
 #include <string>
 #include <vector>
 

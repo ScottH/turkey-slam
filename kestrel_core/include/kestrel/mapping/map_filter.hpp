@@ -91,10 +91,10 @@ class MapFilter {
 /// disappeared voxels, or pruned points); cells above `min_rate` that are 8-connected form one
 /// zone (the convex hull of its cells), if it covers at least `min_area_m2`.
 struct ZoneProposalParams {
-  double cell = 0.5;          ///< [m]
-  double min_rate = 2.0;      ///< changes per cell per session
+  double cell = 0.5;      ///< [m]
+  double min_rate = 2.0;  ///< changes per cell per session
   double min_area_m2 = 0.5;
-  int min_sessions = 2;       ///< a cell must change in at least this many sessions
+  int min_sessions = 2;  ///< a cell must change in at least this many sessions
 };
 std::vector<Zone> proposeZones(const std::vector<std::vector<gtsam::Point3>>& changes_per_session,
                                const ZoneProposalParams& params = {});

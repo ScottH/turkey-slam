@@ -19,8 +19,7 @@ bool insidePolygon(const std::vector<Eigen::Vector2d>& poly, double x, double y)
   for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
     const auto& a = poly[i];
     const auto& b = poly[j];
-    if ((a.y() > y) != (b.y() > y) &&
-        x < (b.x() - a.x()) * (y - a.y()) / (b.y() - a.y()) + a.x()) {
+    if ((a.y() > y) != (b.y() > y) && x < (b.x() - a.x()) * (y - a.y()) / (b.y() - a.y()) + a.x()) {
       inside = !inside;
     }
   }
@@ -98,7 +97,9 @@ MapFilter::MapFilter(const MappingConfig& config) : config_(config) {
   if (std::isfinite(config.floor_z)) floor_ = config.floor_z;
 }
 
-bool MapFilter::active() const { return (config_.band_enable && floor_) || !zones_.empty(); }
+bool MapFilter::active() const {
+  return (config_.band_enable && floor_) || !zones_.empty();
+}
 
 int MapFilter::zoneAt(const gtsam::Point3& p) const {
   for (std::size_t i = 0; i < zones_.size(); ++i) {

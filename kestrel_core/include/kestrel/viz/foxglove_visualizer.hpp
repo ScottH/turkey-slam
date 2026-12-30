@@ -119,8 +119,8 @@ class FoxgloveVisualizer {
   /// band, 2 above it, 3 in a zone) on /map/filtered_points, and on /map/band the floor and the
   /// band limits as translucent planes over `extent` (x0, y0, x1, y1) and the zones as outlines.
   void logMapFilter(double t, const std::vector<std::pair<gtsam::Point3, float>>& filtered,
-                    const std::vector<Zone>& zones, std::optional<double> floor,
-                    double band_min, double band_max, const Eigen::Vector4d& extent);
+                    const std::vector<Zone>& zones, std::optional<double> floor, double band_min,
+                    double band_max, const Eigen::Vector4d& extent);
 
   /// Forwards a log message to the /log topic.
   void logMessage(double t, LogLevel level, const std::string& message);

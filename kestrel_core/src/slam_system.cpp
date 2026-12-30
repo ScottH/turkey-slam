@@ -4,12 +4,11 @@
 
 #include "kestrel/slam_system.hpp"
 
-#include "kestrel/mapping/map_filter.hpp"
-
 #include <filesystem>
 #include <stdexcept>
 
 #include "kestrel/common/logging.hpp"
+#include "kestrel/mapping/map_filter.hpp"
 
 namespace kestrel {
 

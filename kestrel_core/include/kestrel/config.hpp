@@ -325,6 +325,13 @@ Config loadConfig(const std::string& yaml_path);
 /// Same as loadConfig, but from a YAML string (handy for tests).
 Config loadConfigFromString(const std::string& yaml_text);
 
+/// loadConfig with overrides "section.key=value" (value parsed as YAML), applied to the file's
+/// YAML before parsing, so they are validated and checked for typos like the file itself
+/// (`run_vio --set`, the same syntax as tools/regression_report.py --set).
+Config loadConfig(const std::string& yaml_path, const std::vector<std::string>& overrides);
+Config loadConfigFromString(const std::string& yaml_text,
+                            const std::vector<std::string>& overrides);
+
 /// Serialize a configuration back to YAML (used to record the exact settings of every run).
 std::string toYaml(const Config& config);
 

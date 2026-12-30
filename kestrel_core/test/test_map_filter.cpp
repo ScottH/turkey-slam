@@ -80,10 +80,10 @@ TEST(MapFilter, FloorFromStereoPointsWithClutter) {
   std::uniform_real_distribution<double> u(0, 1);
   const double floor = -1.10;
   std::vector<double> zs;
-  for (int i = 0; i < 6000; ++i) zs.push_back(floor + noise(rng));                 // floor
-  for (int i = 0; i < 5000; ++i) zs.push_back(floor + 4.0 * u(rng));               // walls
-  for (int i = 0; i < 1500; ++i) zs.push_back(floor + 4.0 + noise(rng));           // ceiling
-  for (int i = 0; i < 5400; ++i) zs.push_back(floor + 0.1 + 1.7 * u(rng));         // clutter
+  for (int i = 0; i < 6000; ++i) zs.push_back(floor + noise(rng));          // floor
+  for (int i = 0; i < 5000; ++i) zs.push_back(floor + 4.0 * u(rng));        // walls
+  for (int i = 0; i < 1500; ++i) zs.push_back(floor + 4.0 + noise(rng));    // ceiling
+  for (int i = 0; i < 5400; ++i) zs.push_back(floor + 0.1 + 1.7 * u(rng));  // clutter
   const double est = floorFromHeights(zs);
   std::printf("[floor] estimate %.3f m, truth %.3f m\n", est, floor);
   EXPECT_NEAR(est, floor, 0.02);  // roadmap: < 2 cm with 30 % clutter
@@ -132,7 +132,8 @@ TEST(MapFilter, ShuffledBoxesAreProposedAsAZoneStaticAreasNever) {
   // The zone covers the shuffled area and not much more.
   int inside = 0, total = 0;
   for (double x = 6.25; x < 9.0; x += 0.5) {
-    for (double y = 1.25; y < 3.0; y += 0.5, ++total) inside += insidePolygon(zones[0].polygon, x, y);
+    for (double y = 1.25; y < 3.0; y += 0.5, ++total)
+      inside += insidePolygon(zones[0].polygon, x, y);
   }
   EXPECT_GT(inside, total * 8 / 10);
   EXPECT_FALSE(insidePolygon(zones[0].polygon, 0.0, 0.0));

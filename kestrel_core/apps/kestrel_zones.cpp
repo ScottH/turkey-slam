@@ -68,8 +68,7 @@ int main(int argc, char** argv) {
       std::printf("%zu zone(s) in %s\n", zones.size(), argv[2]);
       for (const auto& z : zones) {
         std::printf("  %-20s %zu vertices, %.1f m², height %s\n", z.name.c_str(), z.polygon.size(),
-                    area(z),
-                    std::isfinite(z.z_min) || std::isfinite(z.z_max) ? "limited" : "all");
+                    area(z), std::isfinite(z.z_min) || std::isfinite(z.z_max) ? "limited" : "all");
       }
       return 0;
     }
@@ -92,8 +91,8 @@ int main(int argc, char** argv) {
     }
     const auto zones = kestrel::proposeZones(sessions, p);
     kestrel::saveZones(zones, argv[2]);
-    std::printf("%zu session(s), %zu zone(s) proposed → %s (review before use)\n",
-                sessions.size(), zones.size(), argv[2]);
+    std::printf("%zu session(s), %zu zone(s) proposed → %s (review before use)\n", sessions.size(),
+                zones.size(), argv[2]);
     for (const auto& z : zones) std::printf("  %s: %.1f m²\n", z.name.c_str(), area(z));
     return 0;
   } catch (const std::exception& e) {

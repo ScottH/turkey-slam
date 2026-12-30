@@ -25,6 +25,8 @@
 //                       (perfect segmentation: the upper bound for the ablation)
 //   --load-map FILE     start in a saved keyframe map (M6): relocalize, then map frame = its frame
 //   --save-map FILE     write the keyframe map at the end (e.g. map.yml.gz)
+//   --set S.K=V         override a config value (repeatable), e.g. --set mapping.band_enable=true;
+//                       validated like the file, and recorded in <output_dir>/config.yaml
 //
 // Writes, in TUM format ("t x y z qx qy qz qw", world ← body):
 //   <output_dir>/estimate.tum      every processed frame (IMU-predicted between keyframes)
@@ -119,8 +121,8 @@ std::string bandStats(const kestrel::SlamSystem& slam, const kestrel::Config& co
     const auto r = lc->keepRatios();
     double mean = 0;
     for (const double x : r) mean += x;
-    s << ", \"floor_z\": " << (floor ? *floor : -999.0) << ", \"zones\": "
-      << lc->mapFilter().zones().size() << ", \"keyframes\": " << r.size()
+    s << ", \"floor_z\": " << (floor ? *floor : -999.0)
+      << ", \"zones\": " << lc->mapFilter().zones().size() << ", \"keyframes\": " << r.size()
       << ", \"keep_ratio_mean\": " << (r.empty() ? -1.0 : mean / r.size())
       << ", \"keep_ratio_p10\": " << (r.empty() ? -1.0 : percentile(r, 0.1))
       << ", \"keep_ratio_min\": " << (r.empty() ? -1.0 : percentile(r, 0.0));
@@ -150,7 +152,7 @@ const kestrel::GroundTruthPose* nearestGroundTruth(const std::vector<kestrel::Gr
 int usage() {
   std::cerr << "usage: run_vio <dataset_root> <config.yaml> <output_dir> [--start-frame S] "
                "[--max-frames N] [--video FILE.mp4] [--foxglove] [--port P] [--mcap FILE.mcap] "
-               "[--rate R]\n";
+               "[--rate R] [--set section.key=value]...\n";
   return 2;
 }
 
@@ -164,6 +166,7 @@ int main(int argc, char** argv) {
   std::string mask_dir, load_map, save_map;
   int port = 8765;
   double rate = 0.0;
+  std::vector<std::string> overrides;
   for (int i = 4; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--start-frame" && i + 1 < argc) {
@@ -192,13 +195,15 @@ int main(int argc, char** argv) {
       async_loops = true;
     } else if (a == "--rate" && i + 1 < argc) {
       rate = std::stod(argv[++i]);
+    } else if (a == "--set" && i + 1 < argc) {
+      overrides.emplace_back(argv[++i]);
     } else {
       return usage();
     }
   }
 
   try {
-    kestrel::Config config = kestrel::loadConfig(argv[2]);
+    kestrel::Config config = kestrel::loadConfig(argv[2], overrides);
     config.loop_closure.synchronous = !async_loops;
     const kestrel::EurocDataset dataset(argv[1]);
     const std::filesystem::path out_dir(argv[3]);

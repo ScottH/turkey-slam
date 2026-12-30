@@ -303,7 +303,8 @@ KeyframeMap LoopCloser::exportMap(const std::string& session_name) const {
   }
   if (current.keyframes > 0) map.sessions.push_back(current);
   map.edges = edges_;
-  if (filtered > 0) KLOG_INFO("map: " << filtered << " points outside the height band / in zones not saved");
+  if (filtered > 0)
+    KLOG_INFO("map: " << filtered << " points outside the height band / in zones not saved");
   return map;
 }
 
@@ -776,8 +777,8 @@ void LoopCloser::updateFloor(double t) {
     std::lock_guard<std::mutex> lock(state_mutex_);
     if (!filter_.floor() || std::abs(*filter_.floor() - floor) > 0.02) {
       KLOG_INFO("floor at z = " << floor << " m (map frame); height band "
-                                << mapping_.band_min_height_m << " – "
-                                << mapping_.band_max_height_m << " m above it");
+                                << mapping_.band_min_height_m << " – " << mapping_.band_max_height_m
+                                << " m above it");
     }
     filter_.setFloor(floor);
   }

@@ -506,6 +506,55 @@ Config loadConfigFromString(const std::string& yaml_text) {
   return parseRoot(root);
 }
 
+namespace {
+
+void applyOverrides(YAML::Node& root, const std::vector<std::string>& overrides) {
+  if (!root || root.IsNull()) root = YAML::Node(YAML::NodeType::Map);
+  for (const std::string& o : overrides) {
+    const auto eq = o.find('=');
+    const auto dot = o.find('.');
+    if (eq == std::string::npos || dot == std::string::npos || dot == 0 || dot + 1 >= eq ||
+        eq + 1 > o.size()) {
+      throw ConfigError("override '" + o + "' must look like section.key=value");
+    }
+    const std::string section = o.substr(0, dot), key = o.substr(dot + 1, eq - dot - 1);
+    YAML::Node value;
+    try {
+      value = YAML::Load(o.substr(eq + 1));
+    } catch (const YAML::Exception& e) {
+      throw ConfigError("override '" + o + "': " + e.what());
+    }
+    root[section][key] = value;
+  }
+}
+
+}  // namespace
+
+Config loadConfig(const std::string& yaml_path, const std::vector<std::string>& overrides) {
+  YAML::Node root;
+  try {
+    root = YAML::LoadFile(yaml_path);
+  } catch (const YAML::BadFile&) {
+    throw ConfigError("cannot open configuration file '" + yaml_path + "'");
+  } catch (const YAML::Exception& e) {
+    throw ConfigError("YAML error in '" + yaml_path + "': " + e.what());
+  }
+  applyOverrides(root, overrides);
+  return parseRoot(root);
+}
+
+Config loadConfigFromString(const std::string& yaml_text,
+                            const std::vector<std::string>& overrides) {
+  YAML::Node root;
+  try {
+    root = YAML::Load(yaml_text);
+  } catch (const YAML::Exception& e) {
+    throw ConfigError(std::string("YAML error: ") + e.what());
+  }
+  applyOverrides(root, overrides);
+  return parseRoot(root);
+}
+
 std::string toYaml(const Config& config) {
   YAML::Emitter out;
   out.SetDoublePrecision(10);

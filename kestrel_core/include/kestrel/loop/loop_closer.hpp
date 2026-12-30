@@ -71,8 +71,8 @@
 #include "kestrel/loop/keyframe_features.hpp"
 #include "kestrel/loop/place_recognizer.hpp"
 #include "kestrel/map/keyframe_map.hpp"
-#include "kestrel/mapping/persistence_observer.hpp"
 #include "kestrel/mapping/map_filter.hpp"
+#include "kestrel/mapping/persistence_observer.hpp"
 #include "kestrel/mapping/voxel_map.hpp"
 #include "kestrel/sensors/stereo_rig.hpp"
 
@@ -260,7 +260,7 @@ class LoopCloser {
   mutable std::mutex voxel_mutex_;  ///< guards voxels_, events_, rebuilds_
   std::vector<ChangeEvent> events_;
   int rebuilds_ = 0;
-  MapFilter filter_;                 ///< M12; floor and zones change, guarded by state_mutex_
+  MapFilter filter_;  ///< M12; floor and zones change, guarded by state_mutex_
   double last_floor_t_ = -1e18;
   std::vector<double> keep_ratios_;  ///< guarded by state_mutex_
   double last_rebuild_s_ = 0.0;

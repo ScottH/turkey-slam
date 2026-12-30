@@ -43,6 +43,21 @@ frontend:
   EXPECT_EQ(config.frontend.max_features, 300);
 }
 
+TEST(Config, CommandLineOverridesAreAppliedAndValidated) {
+  const Config c = loadConfigFromString(
+      "mapping:\n  band_min_height_m: 1.83\n",
+      {"mapping.band_enable=true", "mapping.band_min_height_m=1.2", "estimator.smoother_lag_s=3"});
+  EXPECT_TRUE(c.mapping.band_enable);
+  EXPECT_DOUBLE_EQ(c.mapping.band_min_height_m, 1.2);
+  EXPECT_DOUBLE_EQ(c.estimator.smoother_lag_s, 3.0);
+  EXPECT_DOUBLE_EQ(
+      loadConfigFromString("", {"mapping.band_min_height_m=0.6"}).mapping.band_min_height_m, 0.6);
+  EXPECT_THROW(loadConfigFromString("", {"band_enable=true"}), ConfigError);
+  EXPECT_THROW(loadConfigFromString("", {"mapping.band_enable"}), ConfigError);
+  // Validated like the file: max below min is rejected.
+  EXPECT_THROW(loadConfigFromString("", {"mapping.band_max_height_m=1.0"}), ConfigError);
+}
+
 TEST(Config, ParsesTransformsInBothLayouts) {
   const Config flat = loadConfigFromString(R"(
 camera:
