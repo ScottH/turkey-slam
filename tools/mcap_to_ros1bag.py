@@ -4,10 +4,10 @@
 # requires-python = ">=3.10"
 # dependencies = ["rosbags>=0.10", "zstandard", "numpy"]
 # ///
-"""Converts a Kestrel capture (ROS 2 bag, MCAP + zstd) into a ROS 1 bag that Kalibr can read.
+"""Converts a Turkey capture (ROS 2 bag, MCAP + zstd) into a ROS 1 bag that Kalibr can read.
 
 Kalibr only runs on ROS 1 (its Docker image is Noetic) and only reads ROS 1 ``.bag`` files, while
-kestrel_capture records ROS 2 MCAP. This script copies what a calibration needs, and nothing else:
+turkey_capture records ROS 2 MCAP. This script copies what a calibration needs, and nothing else:
 
     /camera/left_ir/image_raw, /camera/right_ir/image_raw   sensor_msgs/Image (mono8)
     /camera/gyro_accel/sample                               sensor_msgs/Imu   (unless --no-imu)
@@ -27,7 +27,7 @@ TUTORIAL NOTE — what the conversion has to get right for Kalibr:
 * **Time.** Kalibr takes every measurement time from ``header.stamp``, never from the bag's
   receive time. Each message is therefore written with its bag time equal to its header stamp, so
   the ROS 1 bag is ordered by sensor time and ``--bag-from-to`` means what it says. Stamps are
-  never changed: the camera-to-IMU time offset Kalibr estimates is the one Kestrel will see.
+  never changed: the camera-to-IMU time offset Kalibr estimates is the one Turkey will see.
 * **Stereo pairs.** ``kalibr_calibrate_cameras`` matches left and right frames by stamp. The
   Gemini syncs both IR cameras in hardware (pairs agree to ~10 µs), but the driver or USB can drop
   a frame on one side. By default the script keeps only frames whose partner is within
@@ -35,7 +35,7 @@ TUTORIAL NOTE — what the conversion has to get right for Kalibr:
 * **Laser projector.** In ``laser_mode:=interleave`` every other frame carries the projector's
   dot pattern. The dots move with the camera, so the AprilGrid detector sees false corners.
   Frames whose ``<cam>/metadata`` reports ``frame_laser_power != 0`` are dropped, the same test
-  the ROS node uses (kestrel_node.cpp, onMetadata). For a calibration, recording with
+  the ROS node uses (turkey_node.cpp, onMetadata). For a calibration, recording with
   ``laser_mode:=off`` is simpler still.
 * **Message format.** ROS 2 CDR bytes are converted to ROS 1 serialization by ``rosbags``. The
   only field difference for these types is ``Header.seq``, which ROS 1 has and Kalibr ignores.
@@ -141,7 +141,7 @@ def main() -> int:
     imu_topic = None if args.no_imu else (args.imu_topic or f'/{args.camera}/gyro_accel/sample')
     tol_ns = int(args.pair_tolerance_ms * 1e6)
 
-    ts2 = get_typestore(Stores.ROS2_JAZZY)   # what kestrel_capture records
+    ts2 = get_typestore(Stores.ROS2_JAZZY)   # what turkey_capture records
     ts1 = get_typestore(Stores.ROS1_NOETIC)  # what Kalibr reads
     t0 = time.monotonic()
 
