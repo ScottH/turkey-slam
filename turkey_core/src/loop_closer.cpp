@@ -57,6 +57,7 @@ LoopCloser::LoopCloser(const LoopClosureConfig& config, std::shared_ptr<const St
       mapping_(mapping),
       rig_(std::move(rig)),
       observer_(std::make_unique<PersistenceObserver>(mapping, rig_)),
+      filter_(mapping),
       recognizer_(std::move(recognizer)) {
   if (mapping_.voxel_enable) voxels_ = std::make_unique<VoxelMap>(mapping_);
   gtsam::ISAM2Params params;
@@ -231,6 +232,10 @@ double LoopCloser::relocalizationTime() const {
 
 void LoopCloser::loadMap(const KeyframeMap& map, bool fixed) {
   if (!records_.empty()) throw std::logic_error("LoopCloser::loadMap: call before any keyframe");
+  if (std::isfinite(map.floor_z) && !std::isfinite(mapping_.floor_z)) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    filter_.setFloor(map.floor_z);
+  }
   const auto& K_rig = *rig_->calibration();
   if (std::abs(map.fx - K_rig.fx()) > 1.0 || std::abs(map.baseline - K_rig.baseline()) > 1e-3) {
     TLOG_WARN("map: recorded with fx " << map.fx << ", baseline " << map.baseline
@@ -303,6 +308,9 @@ KeyframeMap LoopCloser::exportMap(const std::string& session_name) const {
   map.cy = K_rig.py();
   map.baseline = K_rig.baseline();
   std::lock_guard<std::mutex> lock(state_mutex_);
+  if (filter_.floor()) map.floor_z = *filter_.floor();
+  const gtsam::Pose3& T_B_C_export = rig_->bodyToRectifiedLeft();
+  int filtered = 0;
   MapSession current{session_, session_name, 0.0, 0};
   current.points_pruned = persistence_stats_.pruned;
   // Culling (M7): keyframes in id order (older sessions first); a keyframe that repeats the view
@@ -341,8 +349,17 @@ KeyframeMap LoopCloser::exportMap(const std::string& session_name) const {
       kept.emplace_back(centre, axis);
       // Write only the points that survive, with their filter state.
       std::vector<double> state;
+      const gtsam::Pose3 T_map_cam = pose->second * T_B_C_export;
       for (std::size_t j = 0; j < r.features.points.size(); ++j) {
         if (!r.states.pruned.empty() && r.states.pruned[j]) continue;
+        // M12: points outside the height band or inside a zone never enter the stored map
+        // (neither as anchors nor in place recognition). Points without depth cannot be judged.
+        const auto& pj = r.features.points[j];
+        if (filter_.active() && hasDepth(pj) &&
+            !filter_.keep(T_map_cam.transformFrom(gtsam::Point3(pj.x, pj.y, pj.z)))) {
+          ++filtered;
+          continue;
+        }
         k.keypoints.push_back(r.features.rectified[j]);
         k.points.push_back(r.features.points[j]);
         k.descriptors.push_back(r.features.descriptors.row(static_cast<int>(j)));
@@ -362,6 +379,8 @@ KeyframeMap LoopCloser::exportMap(const std::string& session_name) const {
   }
   if (current.keyframes > 0) map.sessions.push_back(current);
   map.edges = edges_;
+  if (filtered > 0)
+    TLOG_INFO("map: " << filtered << " points outside the height band / in zones not saved");
   return map;
 }
 
@@ -369,15 +388,16 @@ void LoopCloser::tryRelocalize(const Record& query, int match_id, double score) 
   const Record& match = records_.at(match_id);
   gtsam::Pose3 T_mc_qc;
   gtsam::Matrix6 cov;
-  const int inliers = verify(match.features, query.features, &T_mc_qc, &cov);
-  if (inliers < config_.min_inliers) return;
   const gtsam::Pose3& T_B_C = rig_->bodyToRectifiedLeft();
-  const gtsam::Pose3 T_mb_qb = T_B_C * T_mc_qc * T_B_C.inverse();
   gtsam::Pose3 T_map_match;
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
     T_map_match = optimized_.at(match_id);
   }
+  const gtsam::Pose3 T_map_matchcam = T_map_match * T_B_C;
+  const int inliers = verify(match.features, query.features, &T_mc_qc, &cov, &T_map_matchcam);
+  if (inliers < config_.min_inliers) return;
+  const gtsam::Pose3 T_mb_qb = T_B_C * T_mc_qc * T_B_C.inverse();
   // Where this match says the session's odometry frame sits in the map.
   const Hypothesis h{query.id,
                      match_id,
@@ -547,16 +567,25 @@ KeyframeFeatures LoopCloser::describe(const cv::Mat& left, const cv::Mat& right)
 // ------------------------------------------------------------------------------------------------
 
 int LoopCloser::verify(const KeyframeFeatures& match, const KeyframeFeatures& query,
-                       gtsam::Pose3* T_matchcam_querycam, gtsam::Matrix6* covariance) const {
+                       gtsam::Pose3* T_matchcam_querycam, gtsam::Matrix6* covariance,
+                       const gtsam::Pose3* T_map_matchcam) const {
   if (match.with_depth < config_.min_inliers || query.descriptors.empty()) return 0;
   // Candidate side: only keypoints with a 3D position can anchor PnP.
   std::vector<int> index;
   cv::Mat train;
   for (std::size_t i = 0; i < match.points.size(); ++i) {
     if (!hasDepth(match.points[i])) continue;
+    if (T_map_matchcam && filter_.active()) {
+      // M12: only permanent structure may anchor a loop / relocalization.
+      const auto& p = match.points[i];
+      if (!filter_.keep(T_map_matchcam->transformFrom(gtsam::Point3(p.x, p.y, p.z)))) continue;
+    }
     index.push_back(static_cast<int>(i));
     train.push_back(match.descriptors.row(static_cast<int>(i)));
   }
+  // The band / zones can leave too few (or no) anchors; an empty Mat has no type and OpenCV's
+  // matcher asserts on it (EuRoC, band at 1.83 m).
+  if (train.rows < config_.min_inliers) return 0;
   cv::BFMatcher matcher(cv::NORM_HAMMING);
   std::vector<std::vector<cv::DMatch>> knn;
   matcher.knnMatch(query.descriptors, train, knn, 2);
@@ -841,12 +870,74 @@ void LoopCloser::process(KeyframeInput kf) {
     stepVoxelRebuild();
     timing.rebuild = lap();
   }
+  updateFloor(kf.t);
+  {
+    // Keep ratio of this keyframe (M12 report): how much permanent structure it sees.
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    const auto pose = optimized_.find(id);
+    if (filter_.active() && pose != optimized_.end()) {
+      const gtsam::Pose3 T_map_cam = pose->second * rig_->bodyToRectifiedLeft();
+      int with_depth = 0, kept = 0;
+      for (const auto& p : records_.at(id).features.points) {
+        if (!hasDepth(p)) continue;
+        ++with_depth;
+        kept += filter_.keep(T_map_cam.transformFrom(gtsam::Point3(p.x, p.y, p.z)));
+      }
+      if (with_depth > 0) keep_ratios_.push_back(static_cast<double>(kept) / with_depth);
+    }
+  }
   refreshMapPoints(kf.t);
   countPoints();
   timing.map_points = lap();
   timing.total = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
   std::lock_guard<std::mutex> lock(state_mutex_);
   timings_.push_back(timing);
+}
+
+void LoopCloser::updateFloor(double t) {
+  if (!mapping_.band_enable || std::isfinite(mapping_.floor_z) || t - last_floor_t_ < 5.0) return;
+  last_floor_t_ = t;
+  double floor = std::numeric_limits<double>::quiet_NaN();
+  if (voxels_) {
+    std::lock_guard<std::mutex> lock(voxel_mutex_);
+    floor = voxels_->estimateFloor();
+    if (floor == 0.0 && voxels_->scans() == 0) floor = std::numeric_limits<double>::quiet_NaN();
+  }
+  if (!std::isfinite(floor)) {
+    // The map's own points: every keyframe's 3-D points at its optimized pose.
+    std::vector<double> zs;
+    const gtsam::Pose3& T_B_C = rig_->bodyToRectifiedLeft();
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    for (const auto& [id, r] : records_) {
+      const auto pose = optimized_.find(id);
+      if (pose == optimized_.end()) continue;
+      const gtsam::Pose3 T_map_cam = pose->second * T_B_C;
+      for (const auto& p : r.features.points) {
+        if (hasDepth(p)) zs.push_back(T_map_cam.transformFrom(gtsam::Point3(p.x, p.y, p.z)).z());
+      }
+    }
+    floor = floorFromHeights(std::move(zs));
+  }
+  if (std::isfinite(floor)) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (!filter_.floor() || std::abs(*filter_.floor() - floor) > 0.02) {
+      TLOG_INFO("floor at z = " << floor << " m (map frame); height band "
+                                << mapping_.band_min_height_m << " – " << mapping_.band_max_height_m
+                                << " m above it");
+    }
+    filter_.setFloor(floor);
+  }
+}
+
+void LoopCloser::setZones(std::vector<Zone> zones) {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  TLOG_INFO(zones.size() << " exclusion zone(s) loaded");
+  filter_.setZones(std::move(zones));
+}
+
+std::vector<double> LoopCloser::keepRatios() const {
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  return keep_ratios_;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -881,11 +972,21 @@ void LoopCloser::integrateScan(int id, double t, const std::function<cv::Mat()>&
   const cv::Mat d = disparity();
   if (d.empty()) return;
   const auto cloud = VoxelMap::cloudFromDisparity(d, *rig_, mapping_.voxel_depth_step);
+  std::vector<ChangeEvent> events;
   {
     std::lock_guard<std::mutex> lock(voxel_mutex_);
-    const auto events = voxels_->integrate(t, T_map_body * rig_->bodyToRectifiedLeft(), cloud, id);
-    events_.insert(events_.end(), events.begin(), events.end());
+    events = voxels_->integrate(t, T_map_body * rig_->bodyToRectifiedLeft(), cloud, id);
     integration_ms_.push_back(voxels_->lastIntegrationMs());
+  }
+  if (!events.empty()) {
+    // M12: changes inside an exclusion zone are expected. The zones live under state_mutex_;
+    // taken on its own (never inside voxel_mutex_), so the voxel thread cannot deadlock.
+    {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      for (auto& e : events) e.expected = filter_.zoneAt(e.center) >= 0;
+    }
+    std::lock_guard<std::mutex> lock(voxel_mutex_);
+    events_.insert(events_.end(), events.begin(), events.end());
   }
   maybeRebuildVoxels(t, false);
 }
@@ -1016,8 +1117,8 @@ void LoopCloser::refreshMapPoints(double t) {
     for (std::size_t j = 0; j < r.features.points.size(); j += 2) {  // every 2nd: plenty to see
       const auto& p = r.features.points[j];
       if (!hasDepth(p)) continue;
-      pts.push_back({T_map_cam.transformFrom(gtsam::Point3(p.x, p.y, p.z)),
-                     static_cast<float>(r.states.filters[j].posterior(t))});
+      const gtsam::Point3 q = T_map_cam.transformFrom(gtsam::Point3(p.x, p.y, p.z));
+      pts.push_back({q, static_cast<float>(r.states.filters[j].posterior(t)), filter_.classify(q)});
     }
   }
   map_points_.swap(pts);
@@ -1106,7 +1207,14 @@ void LoopCloser::detectLoop(const Record& record, int previous_id) {
   const Record& match = records_.at(best.id);
   gtsam::Pose3 T_mc_qc;
   gtsam::Matrix6 loop_cov;
-  const int inliers = verify(match.features, record.features, &T_mc_qc, &loop_cov);
+  std::optional<gtsam::Pose3> T_map_matchcam;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    const auto it = optimized_.find(best.id);
+    if (it != optimized_.end()) T_map_matchcam = it->second * rig_->bodyToRectifiedLeft();
+  }
+  const int inliers = verify(match.features, record.features, &T_mc_qc, &loop_cov,
+                             T_map_matchcam ? &*T_map_matchcam : nullptr);
   if (inliers < config_.min_inliers) {
     TLOG_DEBUG("loop candidate " << best.id << " → " << id << " rejected (" << inliers
                                  << " PnP inliers)");

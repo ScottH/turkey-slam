@@ -296,6 +296,12 @@ little above 1.83 m in a low room. `tools/band_report.py` measures this per keyf
 recording (the share of 3-D points kept) and what the band costs in loops and accuracy. Check it
 on your site first. If too little survives, tilt the camera up 10–20° or lower the band.
 
+Measured (`docs/benchmarks.md`, M12): in the TUM-VI rooms the 1.83 m band keeps ~27 % of the
+points and loses ~80 % of the loops (SLAM ATE 1.7 → 3.7 cm), while from 1.2 m it costs ~25 % of
+the loops for +0.5 cm. On EuRoC (a forward-looking drone in a large hall) the worst 10 % of
+keyframes keep nothing at 1.83 m, and two sequences close no loop at all. The band is a per-site
+choice, which is why it is off by default.
+
 ---
 
 ## 7. In Turkey

@@ -76,6 +76,7 @@ void saveKeyframeMap(const KeyframeMap& map, const std::string& path) {
   fs << "format" << kFormat << "version" << map.version << "vocabulary" << map.vocabulary;
   fs << "camera" << "{" << "fx" << map.fx << "fy" << map.fy << "cx" << map.cx << "cy" << map.cy
      << "baseline" << map.baseline << "width" << map.width << "height" << map.height << "}";
+  if (std::isfinite(map.floor_z)) fs << "floor_z" << scalar(map.floor_z);
   fs << "sessions" << "[";
   for (const auto& s : map.sessions) {
     fs << "{" << "index" << s.index << "name" << s.name << "t_start" << scalar(s.t_start)
@@ -129,6 +130,7 @@ KeyframeMap loadKeyframeMap(const std::string& path) {
   map.baseline = cam["baseline"];
   map.width = cam["width"];
   map.height = cam["height"];
+  if (!fs["floor_z"].empty()) map.floor_z = scalarOf(fs["floor_z"]);
   for (const auto& n : fs["sessions"]) {
     MapSession s;
     s.index = n["index"];

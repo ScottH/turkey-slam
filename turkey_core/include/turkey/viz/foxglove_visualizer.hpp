@@ -55,6 +55,7 @@
 #include "turkey/common/logging.hpp"
 #include "turkey/estimator/vio_estimator.hpp"
 #include "turkey/frontend/feature_tracker.hpp"
+#include "turkey/mapping/map_filter.hpp"
 #include "turkey/mapping/voxel_map.hpp"
 #include "turkey/sensors/stereo_rig.hpp"
 
@@ -125,6 +126,12 @@ class FoxgloveVisualizer {
   void logMapPoints(double t, const std::vector<std::pair<gtsam::Point3, float>>& points);
   /// Map statistics as JSON (for Foxglove's Plot panel).
   void logMapStats(double t, const std::string& json);
+  /// M12: map points the height band / exclusion zones filter out (field "reason": 1 below the
+  /// band, 2 above it, 3 in a zone) on /map/filtered_points, and on /map/band the floor and the
+  /// band limits as translucent planes over `extent` (x0, y0, x1, y1) and the zones as outlines.
+  void logMapFilter(double t, const std::vector<std::pair<gtsam::Point3, float>>& filtered,
+                    const std::vector<Zone>& zones, std::optional<double> floor, double band_min,
+                    double band_max, const Eigen::Vector4d& extent);
 
   /// Forwards a log message to the /log topic.
   void logMessage(double t, LogLevel level, const std::string& message);
