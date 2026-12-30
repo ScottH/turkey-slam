@@ -600,6 +600,13 @@ aliasing: repetitive corridors/aisles).
       `T_body_color`, skip frames with fast rotation (motion blur)
 - [x] Foxglove: the builder writes an MCAP (`/map/color_mesh`, `/map/color_cloud`) +
       `turkey_color_map_layout.json` + docs
+- [ ] **Multi-threaded 3D generation** (`tools/build_color_map.py`): the builder handles one
+      frame at a time (read → clean depth → register colour → fuse), then extracts and exports
+      the mesh. Profile the stages first; then prepare frames on a worker pool and fuse on all
+      cores (candidate: Open3D's tensor `VoxelBlockGrid`, CPU or CUDA, or spatial tiles fused
+      in parallel). Bound the memory too: the big office loop (2437 frames) at 2 cm was killed
+      out of memory on the 13 GB laptop after ~165 s of fusing. Accept when the mesh matches the
+      sequential one within a voxel, with time and peak memory before / after in performance.md
 - [ ] Foxglove: a lower-resolution live preview from the node
 - [ ] Verify (needs a recording with `record_color:=true`; IR-grey office2 done: 77 s, 2.4 M
       triangles): colour-to-geometry alignment on an office loop (edges of doors, posters within
