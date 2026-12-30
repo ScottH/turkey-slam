@@ -505,7 +505,8 @@ aliasing: repetitive corridors/aisles).
 - [x] `tools/lifelong_report.py`: session chains (relocalization, consistency, map size, false
       prunes)
 - [ ] Investigate room6's 1.47 % false prunes (vs. ≤ 0.14 % elsewhere)
-- [ ] Use the camera's own depth stream when available (Gemini 335Lg) instead of SGBM
+- [x] Use the camera's own depth stream when available (Gemini 335Lg) instead of SGBM
+      (`mapping.depth_source: camera`, PR #44; performance.md §14)
 - [ ] **Experience-based growth**: add keyframes where a mapped area relocalizes weakly (few PnP
       inliers, slow) even without geometric change, e.g. lighting; link sessions that do not
       match directly through one that matches both (📖 HB §15.3.1.1, p. 433)
@@ -583,22 +584,25 @@ aliasing: repetitive corridors/aisles).
       large sites; needs change detection across submaps
 
 **Colour 3D maps (RGB + depth, optional)**
-- [ ] **RGB and depth capture as an option**: `capture.launch.py` / `gemini_335lg.launch.py`
+- [x] **RGB and depth capture as an option** (depth is recorded by default; colour with
+      `record_color:=true`, `color_resolution`, `color_fps`, `color_format`): `capture.launch.py` / `gemini_335lg.launch.py`
       arguments (`color:=true`, `depth:=true`, resolution and rate) that record the Gemini's
       colour stream and its hardware depth (+ `camera_info` and the colour/depth extrinsics from
       the camera's TF) next to IR + IMU. Off by default (bag size, USB bandwidth, CPU); check
       that IR + IMU timing and the dropped-frame count do not suffer with them on. The node
       accepts but does not need them; SLAM keeps running on IR stereo.
-- [ ] **Colour map builder** (`turkey_color_map`, offline): from a saved map's **loop-corrected
+- [x] **Colour map builder** (`tools/build_color_map.py`, offline; visualization.md): from a saved map's **loop-corrected
       keyframe poses** plus the recording, fuse depth (hardware depth, or SGBM from IR stereo)
       with colour (RGB, or the IR image as grey when there is no colour) into a coloured 3D map:
       TSDF fusion on an established library (Open3D `ScalableTSDFVolume`, or nvblox on the
       Jetson) → coloured point cloud and mesh (PLY). Colour frames are not synchronized with the
       IR keyframes: interpolate the pose at each colour timestamp (keyframes + VIO poses), apply
       `T_body_color`, skip frames with fast rotation (motion blur)
-- [ ] Foxglove: the coloured cloud / mesh in `turkey_map_view` (`/map/color_cloud`) and a
-      lower-resolution live preview from the node; layout + docs
-- [ ] Verify: colour-to-geometry alignment on an office loop (edges of doors, posters within
+- [x] Foxglove: the builder writes an MCAP (`/map/color_mesh`, `/map/color_cloud`) +
+      `turkey_color_map_layout.json` + docs
+- [ ] Foxglove: a lower-resolution live preview from the node
+- [ ] Verify (needs a recording with `record_color:=true`; IR-grey office2 done: 77 s, 2.4 M
+      triangles): colour-to-geometry alignment on an office loop (edges of doors, posters within
       ~1–2 voxels), colour/depth extrinsics and time offset checked (or estimated), build time
       and size for the big office map; compare hardware vs SGBM depth
 

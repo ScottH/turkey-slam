@@ -124,6 +124,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
       gdb valgrind clang-format clangd python3-matplotlib python3-scipy python3-venv \
+      python3-pytest libgl1 libgomp1 \
       sudo less nano unzip wget usbutils \
       ros-${ROS_DISTRO}-foxglove-bridge \
       ros-${ROS_DISTRO}-rosbag2 \
@@ -133,6 +134,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 RUN python3 -m venv --system-site-packages /opt/evo \
  && /opt/evo/bin/pip install --no-cache-dir "evo==1.31.*" \
  && ln -s /opt/evo/bin/evo_ape /opt/evo/bin/evo_rpe /opt/evo/bin/evo_traj /usr/local/bin/
+
+# Open3D (coloured mesh / point cloud: tools/build_color_map.py) is not packaged for Ubuntu 24.04:
+# the upstream wheel, in a venv that also sees the system's ROS Python (rosbag2_py).
+RUN python3 -m venv --system-site-packages /opt/open3d \
+ && /opt/open3d/bin/pip install --no-cache-dir "open3d==0.19.*" "numpy<2"
 
 # A non-root user whose UID/GID match the host user, so files written into the bind-mounted
 # source tree are owned by you, not by root. (The ubuntu base image ships a uid-1000 user.)

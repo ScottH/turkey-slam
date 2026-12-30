@@ -59,6 +59,8 @@ the browser without any X11 setup.
 | `fps` | `30` | 30 Hz is the sweet spot for VIO. |
 | `imu_rate` | `200hz` | Use `500hz` or `1khz` for the IMU calibration recording. |
 | `record_depth` | `true` | Used for the dense map and change detection, never for tracking. |
+| `record_color` | `false` | The colour camera (image, `camera_info`, extrinsics in `/tf_static`), for **coloured 3-D maps** (`tools/build_color_map.py --color`). SLAM never uses it. About 10 MB/s more on disk at the defaults below. |
+| `color_resolution`, `color_fps`, `color_format` | `848x480`, `15`, `RGB` | 15 Hz is enough to colour a map (frames are fused about every 10 cm). `MJPG` uses less USB bandwidth but costs host CPU to decode. The monitor warns if the colour rate falls short. |
 | `notes` | – | Write down what changed, the lighting, and anything unusual. |
 | `ir_brightness` | camera default | Auto-exposure **target** brightness, 0–255. The first knob for dark images (below). |
 | `ir_ae_max_exposure` | camera default | Longest exposure auto exposure may pick (1–199000). Lower it if fast motion blurs. |
@@ -68,6 +70,15 @@ the browser without any X11 setup.
 The ranges are what our Gemini 335Lg reported (December 2026); the driver logs the valid range if
 a value is outside it. The chosen setting is stored in the summary (`ir_exposure:`).
 The live SLAM launch (`docker compose run --rm slam ...`) takes the same exposure arguments.
+
+### Colour for a coloured map
+
+    docker compose run --rm capture session:=office scenario:=loop record_color:=true
+
+Walk slowly where the colour matters: the colour camera exposes longer than the IR cameras and
+blurs at speed (the builder skips frames turning faster than 60 °/s). After the run, replay the
+bag through the node with `output_dir:=...` and build the map with `--color`
+([visualization.md](../visualization.md), "A coloured 3-D map").
 
 ### Dark IR images
 
