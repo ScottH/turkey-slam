@@ -233,13 +233,62 @@ The node runs in the `orbbec` image.
 
 ### M10 — Benchmarking & tuning
 Dockerized `tools/evaluate.py` (evo: ATE/RPE, plots) and scripts for EuRoC, TUM-VI and OpenLORIS.
-The README gets a results table with honest measured numbers next to published baselines.
+The README gets a results table with honest measured numbers; other systems are compared in M14.
 Profiling targets: real-time at 30 Hz on x86 and on Jetson Orin.
 
 ### M11 — Tutorial documentation
 Chapters 00–12, one per module. Each chapter covers the theory (with equations), points to the code,
 and lists experiments to try. A hardware chapter covers Gemini 335Lg setup and Kalibr camera–IMU
 calibration (Kalibr also runs in Docker).
+
+### M14 — Benchmark alternative SLAM packages
+Run the main open-source alternatives ourselves and put them next to Turkey. Published tables alone
+are not enough: papers differ in alignment, sequences, sensor mode and in whether the trajectory is
+causal or optimized afterwards, and none of them cover our sensor or our hardware.
+
+A package is relevant if it takes our input (stereo, ideally with IMU) and gives metric scale.
+
+| Core package | Estimator | Loop closure / map | Licence | Role |
+|--------------|-----------|--------------------|---------|------|
+| **RTAB-Map** [Labbe19] | stereo odometry + gravity | yes, lifelong, 2D grid | BSD-3 | default ROS 2 / Nav2 choice |
+| **ORB-SLAM3** [Campos21] | keyframe bundle adjustment | yes, multi-map | GPL-3 | main accuracy baseline |
+| **Basalt** [Usenko20] | sliding-window optimization | offline mapper | BSD-3 | accuracy per CPU-second |
+| **OpenVINS** [Geneva20] | MSCKF filter | no | GPL-3 | odometry baseline |
+| **VINS-Fusion** [Qin19] | sliding-window optimization | yes, 4-DoF graph | GPL-3 | closest to Turkey's design |
+| **OKVIS2-X** [Boche25] | keyframe factor graph | yes | BSD-3 | actively developed full SLAM |
+
+| Optional package | Input | Licence | Question it answers |
+|------------------|-------|---------|---------------------|
+| Isaac ROS Visual SLAM (wraps cuVSLAM [Korovko25]) | stereo + IMU, GPU | wrapper Apache-2.0, library NVIDIA Community | what a GPU buys |
+| AirSLAM | stereo + IMU, GPU | GPL-3 | whether learned features are worth it |
+| Kimera-VIO [Rosinol20] | stereo + IMU | BSD-2 | same smoother library, other front end |
+| stella_vslam or OV²SLAM | stereo only | BSD-2 (≥ 0.3) / GPL-3 | how much the IMU adds |
+
+Considered and left out:
+
+* **DSO**, **MASt3R-SLAM**: monocular, so no metric scale; comparing them would need Sim(3) alignment,
+  which hides scale error. MASt3R-SLAM is also licensed for non-commercial use only.
+* **DROID-SLAM**: takes stereo but no IMU, and is a GPU-heavy learned system. AirSLAM covers the
+  learned question with our full sensor input.
+* **Kimera** (the umbrella repository): last changed in 2021; its odometry part, Kimera-VIO, is
+  maintained and listed above.
+
+**Rules** (on top of [theory ch. 11 §6](theory/11_evaluation.md)):
+
+* **Same everything**: dataset files, calibration, start frames, machine and scorer. Each system uses
+  its authors' config for the dataset; where none exists we write one, publish it and say so.
+* **Causal and final results are never mixed.** A live robot only has the causal estimate. ORB-SLAM3
+  writes its trajectory after the last optimization, and Basalt's mapper runs offline; those belong
+  next to Turkey's final pose graph, not next to its odometry.
+* **Held-out data.** Turkey was developed on the 12 registered sequences. The headline comparison
+  uses sequences it has never seen.
+* **One run at a time.** Several of these systems are multithreaded and paced to real time, so load
+  changes their *accuracy*, not only their timing. `--jobs` stays 1. The 12 registered sequences are
+  27 min of data, so 5 repeats take about 2¼ h per real-time system: an overnight job on gpubox.
+* **Licences.** GPL systems run as separate programs in their own images; nothing is linked or copied
+  into Turkey (Apache-2.0). We publish Dockerfiles, not images. cuVSLAM is licensed for NVIDIA
+  platforms only.
+* **Losses are published** as readily as wins.
 
 ---
 
