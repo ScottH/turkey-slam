@@ -138,12 +138,14 @@ class CompareTest(unittest.TestCase):
                              + tuple(cs.multiply(turn, np.array(x[3:]))) for x in (p, anchor))
             return ','.join(map(str, [T0 + i * STEP, map_id, initialized, 2, p[0] + shift, *p[1:],
                                       *anchor]))
-        log = ['#header'] + [row(i, 0, 0, 5.0) for i in range(10)] + \
+        # Map 0 initializes, is reset under the same number, and initializes again.
+        log = ['#header'] + [row(i, 0, 1, 7.0) for i in range(8)] + \
+              [row(i, 0, 0, 5.0) for i in range(8, 10)] + \
               [row(i, 0, 1, 0.0) for i in range(10, N - 5)] + \
               [row(i, 1, 1, 9.0) for i in range(N - 5, N)]
         result = self.run_with('\n'.join(log) + '\n', name='live.csv',
                                outputs={'online': 'live.csv'})['online']
-        self.assertEqual(result['maps'], 2)
+        self.assertEqual(result['maps'], 3)
         self.assertEqual(result['status'], 'ok')
         self.assertAlmostEqual(result['coverage'], 1 - 5 / (N - 10), delta=0.01)  # from the first pose on
         self.assertLess(result['ate_m'], 1e-3)

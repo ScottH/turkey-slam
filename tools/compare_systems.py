@@ -141,26 +141,30 @@ def multiply(a, b):
 
 
 def live_segment(path):
-    """TUM lines of the longest stretch of a live log in ONE world frame, and its number of maps.
+    """TUM lines of the longest stretch of a live log in ONE world frame, and its number of worlds.
 
     ORB-SLAM3 redefines its world (a) when the IMU initializes (gravity alignment) and when it
     starts a new map, and (b) in later optimizations, which may move map and camera together by
     metres (seen: up to 4 m, about 15 s after initialization). Neither is an error of the pose in
-    the map. (a) Only the longest stretch in one map with an initialized IMU is scored; the rest
+    the map. A reset throws the map away but keeps its number; it shows as the IMU going back to
+    "not initialized". (a) Only the longest stretch in one map with an initialized IMU is scored; the rest
     counts as not covered. (b) Every pose is taken relative to where the map's first keyframe is at
     that moment, as ORB-SLAM3's own save function does, then turned by that keyframe's last
     orientation so that gravity stays known (4-DoF alignment).
     """
-    maps = {}
+    worlds, resets, was_initialized = {}, 0, {}
     for line in pathlib.Path(path).read_text().splitlines():
         if line.startswith('#'):
             continue
         ns, map_id, initialized, state, *numbers = line.split(',')
+        if was_initialized.get(map_id) == '1' and initialized == '0':
+            resets += 1
+        was_initialized[map_id] = initialized
         if initialized == '1' and int(state) in TRACKED_STATES and len(numbers) == 14:
-            maps.setdefault(map_id, []).append((int(ns), [float(x) for x in numbers]))
-    if not maps:
+            worlds.setdefault((map_id, resets), []).append((int(ns), [float(x) for x in numbers]))
+    if not worlds:
         return [], 0
-    rows = max(maps.values(), key=len)
+    rows = max(worlds.values(), key=len)
     v = np.array([r[1] for r in rows])
     p, q, anchor_p, anchor_q = v[:, :3], v[:, 3:7], v[:, 7:10], v[:, 10:14]
     relative = np.einsum('nji,nj->ni', rotation(anchor_q), p - anchor_p)
@@ -169,7 +173,7 @@ def live_segment(path):
     p = relative @ rotation(anchor_q[-1]).T
     q = multiply(last, multiply(inverse, q))
     return [' '.join([seconds(ns), *(f'{x:.9f}' for x in (*a, *b))])
-            for (ns, _), a, b in zip(rows, p, q)], len(maps)
+            for (ns, _), a, b in zip(rows, p, q)], len(worlds)
 
 
 def coverage(times, frames, sparse):
@@ -230,6 +234,8 @@ def score(run, system):
             # The span of the keyframes hides a gap in the middle; the live poses show it.
             result['coverage'] = min(result['coverage'], row['online']['coverage'])
         result['first_after_s'] = float(est[0, 0] - frames[0])
+        # Of the whole sequence, the late start included.
+        result['share'] = result['coverage'] * float(frames[-1] - est[0, 0]) / duration
         scored = evaluate(folder, target.name)
         result['ate_m'] = scored['ate_rmse_m']
         result['ate4_m'] = ate_4dof(gt, est)
@@ -256,7 +262,7 @@ def cell(rows, kind, key, pattern='{:.3f}'):
         partial = [r[kind] for r in rows if r[kind]['status'] == 'partial'
                    and r[kind].get(key) is not None]
         if partial:
-            covered = statistics.median(p['coverage'] for p in partial)
+            covered = statistics.median(p['share'] for p in partial)
             value = pattern.format(statistics.median(p[key] for p in partial))
             return f'**partial** (0/{len(rows)}): {value} over {covered:.0%}', None
         return f'**failed** (0/{len(rows)})', None
@@ -359,15 +365,22 @@ def report(args):
             average(clean, lambda x: x.get('rss_peak_mb'), '{:.0f}')]) + ' |')
 
     out += ['', '## Sanity gate: our runs vs. the paper', '',
-            f'Final ATE, our median vs. published. Above {SANITY_FACTOR}× is "not reproduced".', '',
+            f'Final ATE, our median vs. published. Above {SANITY_FACTOR}× is "not reproduced". Runs that '
+            'started late count here (*late*): the paper scores the same saved trajectory.', '',
             '| System | Sequence | Ours [m] | Paper [m] | Ratio | |', '|---|---|---:|---:|---:|---|']
     for name, system in systems.items():
         for seq, paper in system.get('published', {}).items():
             if seq not in sequences:
                 continue
             ours = final_medians.get(name, {}).get(seq)
+            late = ours is None
+            if late:
+                errors = [r['final']['ate_m'] for r in rows if r['system'] == name
+                          and r['sequence'] == seq and 'ate_m' in r['final']]
+                ours = statistics.median(errors) if errors else None
             ratio = ours / paper if ours is not None else None
             verdict = 'ok' if ratio is not None and ratio <= SANITY_FACTOR else '**not reproduced**'
+            verdict += ' (*late*)' if late and ours is not None else ''
             out.append(f"| {system['label']} | {seq} | {'failed' if ours is None else f'{ours:.3f}'} "
                        f"| {paper:.3f} | {'–' if ratio is None else f'{ratio:.2f}'} | {verdict} |")
     (args.out / 'report.md').write_text('\n'.join(out) + '\n')
