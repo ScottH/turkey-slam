@@ -83,6 +83,131 @@ Metrics (`tools/evaluate.py`, evo):
   metric scale).
 * **RPE 1 m**: relative translation error over 1 m segments (drift per metre).
 
+## M14: Turkey vs. RTAB-Map and ORB-SLAM3 (added 2026-12-30)
+
+Same data, machine (i7-12700K), scorer and start frames (0 / 2 / 4 / 6 / 8) for every system, one run
+at a time; 252 runs, about 8 hours. Turkey commit `283a569`, `ros-jazzy-rtabmap` 0.23.14, ORB-SLAM3
+`4452a3c`. Configurations: [`tools/compare/systems.yaml`](../tools/compare/systems.yaml).
+
+```bash
+tools/compare/run.sh NAME      # results in $TURKEY_DATA_DIR/results/compare/NAME/report.md
+```
+
+**Read this first**
+- **Turkey was developed and tuned on these 12 sequences.** The other two use their authors' or
+  default settings. A comparison on sequences Turkey has never seen is still open (M14).
+- RTAB-Map uses the IMU for gravity only ("stereo + gravity"); the other two fuse it fully.
+- ORB-SLAM3 is fed in real time, because its threads depend on timing. Turkey and RTAB-Map process
+  every frame as fast as they can.
+- A run **completes** if it exits cleanly, starts within 15 s and then covers ≥ 90 %. Cells: median
+  [min–max]; **(k/5)** = only k runs completed; *partial* = none did, with the error over the share
+  that was tracked. Partial errors cover less (often easier) data and never enter a mean. A mean
+  uses every sequence that each system completed at least once.
+
+**Findings**
+- **After optimization, ORB-SLAM3 is the most accurate**: mean 0.017 m vs. Turkey 0.021 m and
+  RTAB-Map 0.049 m on the 8 sequences each system completed at least once. Turkey is ahead of it on
+  MH_01 and MH_02, and behind on V1_02 and all TUM-VI rooms.
+- **Live, Turkey is the most dependable**: it completed 60/60 runs and tracked from the first frame.
+  ORB-SLAM3 is more accurate live on every sequence except V1_02, once it is running.
+- **ORB-SLAM3 starts late on MH_03–05**: it discards its map several times and settles only after
+  15–21 s, so these runs count as partial. On V1_02, after such a restart (3 of 5 runs), its live
+  position is wrong by up to 1.1 m for about 12 s, then good to 0.03 m. One room3 run crashed at exit.
+- **Turkey's weak spot is odometry without loop closure**: about twice ORB-SLAM3's error on average,
+  and 2–9 times on the TUM-VI rooms.
+- **RTAB-Map** loses track in rooms 1, 3 and 4, and is close to the others on MH_01–03. It needs the
+  least CPU and memory.
+
+### Final trajectory: ATE [m]
+
+| Sequence | Turkey | RTAB-Map (stereo + gravity) | ORB-SLAM3 (stereo-inertial) |
+|---|---:|---:|---:|
+| tumvi_room1 | 0.018 [0.016–0.021] | 0.035 **(1/5)** | 0.010 [0.009–0.013] |
+| tumvi_room2 | 0.019 [0.018–0.020] | 0.078 [0.034–0.099] | 0.013 [0.010–0.015] |
+| tumvi_room3 | 0.012 [0.011–0.013] | **partial** (0/5): 0.029 over 62% | 0.008 [0.007–0.010] **(4/5)** |
+| tumvi_room4 | 0.019 [0.019–0.020] | 0.077 **(1/5)** | 0.009 [0.007–0.011] |
+| tumvi_room5 | 0.017 [0.015–0.017] | 0.042 [0.035–0.050] | 0.011 [0.010–0.012] |
+| tumvi_room6 | 0.015 [0.014–0.015] | 0.038 [0.031–0.048] | 0.006 [0.005–0.008] |
+| euroc_MH_01_easy | 0.030 [0.029–0.032] | 0.036 [0.029–0.036] | 0.038 [0.037–0.039] |
+| euroc_MH_02_easy | 0.026 [0.022–0.045] | 0.030 [0.029–0.035] | 0.031 [0.023–0.043] |
+| euroc_MH_03_medium | 0.037 [0.034–0.048] | 0.035 [0.031–0.046] | **partial** (0/5): 0.029 over 87% |
+| euroc_MH_04_difficult | 0.068 [0.055–0.072] | 0.121 [0.110–0.136] | **partial** (0/5): 0.045 over 82% |
+| euroc_MH_05_difficult | 0.068 [0.064–0.070] | 0.079 [0.078–0.189] | **partial** (0/5): 0.063 over 83% |
+| euroc_V1_02_medium | 0.024 [0.023–0.030] | 0.052 [0.046–0.068] | 0.018 [0.017–0.022] |
+| **mean of the 8 sequences every system completed** | 0.021 | 0.049 | 0.017 |
+
+### Live pose with loop closure: ATE [m]
+
+| Sequence | Turkey | RTAB-Map (stereo + gravity) | ORB-SLAM3 (stereo-inertial) |
+|---|---:|---:|---:|
+| tumvi_room1 | 0.030 [0.028–0.035] | 0.046 **(1/5)** | 0.013 [0.012–0.016] |
+| tumvi_room2 | 0.028 [0.022–0.029] | 0.088 [0.061–0.112] | 0.015 [0.013–0.018] |
+| tumvi_room3 | 0.020 [0.017–0.024] | **partial** (0/5): 0.078 over 62% | 0.013 [0.012–0.013] **(4/5)** |
+| tumvi_room4 | 0.026 [0.025–0.029] | 0.093 **(1/5)** | 0.014 [0.012–0.015] |
+| tumvi_room5 | 0.024 [0.020–0.031] | 0.087 [0.061–0.087] | 0.014 [0.014–0.015] |
+| tumvi_room6 | 0.025 [0.022–0.026] | 0.050 [0.048–0.086] | 0.009 [0.008–0.010] |
+| euroc_MH_01_easy | 0.051 [0.039–0.091] | 0.051 [0.046–0.059] | 0.043 [0.040–0.043] |
+| euroc_MH_02_easy | 0.041 [0.032–0.052] | 0.052 [0.047–0.067] | 0.027 [0.024–0.040] |
+| euroc_MH_03_medium | 0.059 [0.051–0.076] | 0.067 [0.065–0.084] | **partial** (0/5): 0.037 over 85% |
+| euroc_MH_04_difficult | 0.085 [0.065–0.120] | 0.177 [0.164–0.207] | **partial** (0/5): 0.055 over 80% |
+| euroc_MH_05_difficult | 0.117 [0.103–0.151] | 0.160 [0.129–0.211] | **partial** (0/5): 0.072 over 81% |
+| euroc_V1_02_medium | 0.034 [0.033–0.037] | 0.151 [0.085–0.172] | 0.259 [0.035–0.289] |
+| **mean of the 8 sequences every system completed** | 0.032 | 0.077 | 0.049 |
+
+### Live odometry, no loop closure: ATE [m]
+
+| Sequence | Turkey | RTAB-Map (stereo + gravity) | ORB-SLAM3, loop closing off |
+|---|---:|---:|---:|
+| tumvi_room1 | 0.119 [0.070–0.127] | 0.335 **(1/5)** | 0.015 [0.012–0.017] |
+| tumvi_room2 | 0.133 [0.118–0.140] | 0.477 [0.453–0.512] | 0.015 [0.013–0.017] |
+| tumvi_room3 | 0.068 [0.057–0.073] | **partial** (0/5): 0.137 over 62% | 0.032 [0.027–0.035] |
+| tumvi_room4 | 0.040 [0.034–0.068] | 0.236 **(1/5)** | 0.016 [0.013–0.017] |
+| tumvi_room5 | 0.108 [0.104–0.138] | 0.483 [0.442–0.521] | 0.014 [0.013–0.016] |
+| tumvi_room6 | 0.066 [0.058–0.071] | 0.303 [0.282–0.324] | 0.009 [0.008–0.012] |
+| euroc_MH_01_easy | 0.056 [0.045–0.136] | 0.076 [0.048–0.090] | 0.042 [0.040–0.045] |
+| euroc_MH_02_easy | 0.062 [0.041–0.087] | 0.062 [0.051–0.077] | 0.034 [0.030–0.038] |
+| euroc_MH_03_medium | 0.121 [0.072–0.128] | 0.090 [0.086–0.124] | **partial** (0/5): 0.036 over 86% |
+| euroc_MH_04_difficult | 0.093 [0.083–0.126] | 0.199 [0.184–0.249] | 0.055 **(1/5)** |
+| euroc_MH_05_difficult | 0.127 [0.110–0.149] | 0.183 [0.144–0.203] | **partial** (0/5): 0.067 over 82% |
+| euroc_V1_02_medium | 0.060 [0.050–0.067] | 0.289 [0.264–0.351] | 0.182 [0.037–0.244] |
+| **mean of the 9 sequences every system completed** | 0.082 | 0.273 | 0.043 |
+
+### Robustness and cost
+
+| System | Clean exits | Covered | First pose [s] | CPU [s/s] | Wall [s/s] | Frame median [ms] | Frame p99 [ms] | Peak RAM [MB] |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Turkey | 60/60 | 100.0 % | 0.0 | 1.47 | 0.61 | 8.2 | 93 | 469 |
+| Turkey + voxel map | 12/12 | 100.0 % | 0.1 | 1.90 | 0.86 | 8.8 | 165 | 819 |
+| RTAB-Map (stereo + gravity) | 60/60 | 92.2 % | 0.0 | 0.87 | 0.64 | 24.2 | 93 | 407 |
+| ORB-SLAM3 (stereo-inertial) (paced) | 59/60 | 100.0 % | 9.4 | 1.93 | 1.03 | 21.4 | 44 | 882 |
+| ORB-SLAM3, loop closing off (paced) | 60/60 | 100.0 % | 9.1 | 1.92 | 1.03 | 21.5 | 44 | 883 |
+
+CPU and wall time are per second of data; paced systems cannot go below 1.0 wall. *Frame p99* includes
+loop closure for Turkey and RTAB-Map; ORB-SLAM3 closes loops in other threads.
+
+### Are the ORB-SLAM3 runs fair?
+
+Its final errors against [its paper](https://arxiv.org/abs/2007.11898) (*late*: see above):
+
+| System | Sequence | Ours [m] | Paper [m] | Ratio | |
+|---|---|---:|---:|---:|---|
+| ORB-SLAM3 (stereo-inertial) | euroc_MH_01_easy | 0.038 | 0.036 | 1.06 | ok |
+| ORB-SLAM3 (stereo-inertial) | euroc_MH_02_easy | 0.031 | 0.033 | 0.93 | ok |
+| ORB-SLAM3 (stereo-inertial) | euroc_MH_03_medium | 0.029 | 0.035 | 0.82 | ok (*late*) |
+| ORB-SLAM3 (stereo-inertial) | euroc_MH_04_difficult | 0.045 | 0.051 | 0.89 | ok (*late*) |
+| ORB-SLAM3 (stereo-inertial) | euroc_MH_05_difficult | 0.063 | 0.082 | 0.77 | ok (*late*) |
+| ORB-SLAM3 (stereo-inertial) | euroc_V1_02_medium | 0.018 | 0.014 | 1.29 | ok |
+| ORB-SLAM3 (stereo-inertial) | tumvi_room1 | 0.010 | 0.008 | 1.22 | ok |
+| ORB-SLAM3 (stereo-inertial) | tumvi_room2 | 0.013 | 0.012 | 1.08 | ok |
+| ORB-SLAM3 (stereo-inertial) | tumvi_room3 | 0.008 | 0.011 | 0.70 | ok |
+| ORB-SLAM3 (stereo-inertial) | tumvi_room4 | 0.009 | 0.008 | 1.14 | ok |
+| ORB-SLAM3 (stereo-inertial) | tumvi_room5 | 0.011 | 0.010 | 1.06 | ok |
+| ORB-SLAM3 (stereo-inertial) | tumvi_room6 | 0.006 | 0.006 | 1.03 | ok |
+
+RTAB-Map's own dataset tool gives 0.042 m on MH_01, our runner 0.036 m on the same data. Two
+adaptations: its fisheye rectification gives blank images on TUM-VI, so the runner rectifies those
+itself; and the runner also corrects the small rotation that rectification adds to the camera pose.
+
 ## M8: sliced voxel rebuild (added 2026-12-01)
 
 EuRoC MH_04 on the laptop (gpubox is ~2.5× faster), same binary, `mapping.voxel_rebuild_scans_per_keyframe`:

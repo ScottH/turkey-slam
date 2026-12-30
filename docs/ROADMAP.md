@@ -900,9 +900,9 @@ on the same data, machine and scorer. Which systems, and why these rules:
 - [ ] **stella_vslam** or **OV²SLAM** (stereo, no IMU): how much does the IMU add?
 
 **Build: comparisons**
-- [ ] **Accuracy**: causal and final ATE (SE(3) and 4-DoF) and drift at 5 m, in separate tables
-- [ ] **Robustness**: completed runs out of 5, % of the sequence tracked, time to first estimate
-- [ ] **Cost**: CPU-seconds per second of data, peak RAM, p99 frame time where the system exposes
+- [ ] **Accuracy** *(done for RTAB-Map and ORB-SLAM3)*: causal and final ATE (SE(3) and 4-DoF) and drift at 5 m, in separate tables
+- [ ] **Robustness** *(done for RTAB-Map and ORB-SLAM3)*: completed runs out of 5, % of the sequence tracked, time to first estimate
+- [ ] **Cost** *(done for RTAB-Map and ORB-SLAM3)*: CPU-seconds per second of data, peak RAM, p99 frame time where the system exposes
       it; measure with dense mapping / grids off everywhere, then Turkey and RTAB-Map with them on
 - [ ] **Relocalization** in a saved map (the M6 pairs), for systems that can save and load one
 - [ ] **Lifelong and map output**, Turkey vs. RTAB-Map: the six-session TUM-VI chain (M7), map size,
@@ -912,7 +912,7 @@ on the same data, machine and scorer. Which systems, and why these rules:
 - [ ] **Jetson** (with F8): the cost table again for Turkey and the systems that build on arm64
 
 **Verify**
-- [ ] Sanity gate per system: our median ATE on EuRoC is close to its paper's (within 1.5×, same
+- [ ] Sanity gate per system *(ORB-SLAM3 passes on all 12)*: our median ATE on EuRoC is close to its paper's (within 1.5×, same
       mode and alignment); otherwise the row is marked "not reproduced" until explained
 - [x] Frame check (`tools/compare/test_compare.py`): a deliberate camera-frame trajectory fails the wrapper's test (the lever arm alone
       costs centimetres)
@@ -932,7 +932,8 @@ on the same data, machine and scorer. Which systems, and why these rules:
 - [ ] `docs/benchmarks.md`: comparison tables for the six core packages on both sets, with commits,
       configs and one command to reproduce; README links them
 - [ ] v1.0 **Accuracy** criterion checked against these runs
-- [ ] Every sequence where Turkey is clearly worse (> 1.2× the best) has a written cause or a roadmap
+- [ ] *(So far: V1_02 and all six TUM-VI rooms, final; odometry on most sequences.)* Every
+      sequence where Turkey is clearly worse (> 1.2× the best) has a written cause or a roadmap
       item
 
 ---
