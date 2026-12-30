@@ -33,7 +33,7 @@ this file tracks *what is done* and *what is next*.
 | M9 | ROS 2 node & Nav2 integration | 🟡 node built, replay = offline runner (CI); live camera + robot (F1/F2) pending |
 | M10 | Benchmarking, tuning, Jetson performance | ⬜ |
 | M11 | Tutorial chapters per module | 🟡 chapters M1–M10 + reproduce walkthrough; exercises with solutions open |
-| M12 | Long-term operation in changing spaces: height-band filter, exclusion zones | ⬜ |
+| M12 | Long-term operation in changing spaces: height-band filter, exclusion zones | 🟡 band + floor detection + zones + zone proposals; D19/D20 validation open |
 | M13 | Ground-robot motion: wheel odometry, standstill, degenerate motion | ⬜ |
 | v1.0 | [Definition of "solid"](#definition-of-solid-v10-release-criteria) met | ⬜ |
 
@@ -635,16 +635,19 @@ map and change regions). Ships after M8; feature A's front-end part can land wit
 
 ### Feature A — Ignore moving objects and everything below a height band
 
-Default band: **keep only points ≥ 1.83 m (6 ft) above the floor**; configurable, e.g.
-`map_filter.min_height_m`. People, carts, forklifts and pallet stacks live below it.
+Default band: **keep only points ≥ 1.83 m (6 ft) above the floor**, optionally also below an
+upper limit (`mapping.band_min_height_m`, `mapping.band_max_height_m`, off by default:
+`mapping.band_enable`). People, carts, forklifts and pallet stacks live below it.
 
 **Build**
-- [ ] Floor reference in the map frame: gravity from the VIO (z is already gravity-aligned) plus
-      the floor height, from the robot's `base_link` (M9: camera mount height) or from a floor-plane
-      fit (RANSAC on low stereo points) when running hand-held
-- [ ] Height filter on **map points**, used for the stored map, relocalization and loop
-      closure: points below the band are not stored as map landmarks, and their ORB features are
-      left out of the BoW descriptor and PnP verification
+- [x] Floor reference in the map frame: gravity-aligned z from the VIO; the floor height is
+      configured (`mapping.floor_z`) or **detected** from the map's own points / voxels (median of
+      the lowest dense slab of a z histogram, refreshed every 5 s, stored in the map file)
+- [ ] Floor from the robot's `base_link` (M9: camera mount height) as a prior for the detection
+- [x] Height filter on **map points**, used for the stored map, relocalization and loop
+      closure: points outside the band are not stored as map landmarks (so they leave place
+      recognition of later sessions) and never anchor PnP verification
+- [ ] Leave them out of the *running* session's BoW query too
 - [ ] Separate, softer setting for **odometry** (VIO). Short-term tracking still benefits from
       static low features, so by default these are only down-weighted, not removed. Removing
       them all would starve a forward-looking camera mounted below 1.8 m (see the risk below)
@@ -654,12 +657,16 @@ Default band: **keep only points ≥ 1.83 m (6 ft) above the floor**; configurab
 - [ ] Optional height-band and semantic class lists: `ignore_classes: [person, forklift, pallet]`,
       applied to the **stored map** only, and only where the class conflicts with the map; the
       odometry uses masks as soft evidence (M4) (📖 HB §16.3.1, p. 472)
-- [ ] Foxglove: map points coloured kept / below band / dynamic; the band drawn as a plane
+- [x] Foxglove: `/map/filtered_points` (reason: below / above band, in zone), `/map/band` (floor
+      and band planes, zone outlines); ROS `~/map_points_filtered`, `~/zones`; both layouts
 
 **Verify**
-- [ ] Synthetic: random points with known heights → exact split at the threshold, under
-      arbitrary camera tilt (gravity from the estimator, not from the camera axis)
-- [ ] Floor-plane fit: < 2 cm height error on synthetic stereo with 30 % clutter
+- [x] Synthetic: random points with known heights → exact split at the thresholds
+      (`test_map_filter`)
+- [x] Floor estimate: < 2 cm height error on synthetic stereo-noise points with 30 % clutter
+      (exact to 1 mm in `test_map_filter`)
+- [x] Keep ratio and the cost in loops / ATE per band height on the 12 benchmark sequences
+      (`tools/band_report.py`, `docs/benchmarks.md`)
 - [ ] Ablation on D19: relocalization and ATE with the filter on vs. off (auto-generated table)
 
 **Risk / camera mounting.** A camera at ~1 m looking straight ahead sees few points above 1.8 m
@@ -670,17 +677,18 @@ of guessing.
 ### Feature B — Exclusion zones: ignore parts of the map with large object changes
 
 **Build**
-- [ ] Zone file per map (`zones.yaml`, stored and versioned with the map): named 2D polygons in
+- [x] Zone file per map (`<map>.zones.yaml` or `mapping.zones_path`): named 2D polygons in
       the map frame with an optional height range, e.g. `pallet_staging`, `loading_dock`.
       Points inside a zone are never used for localization or loop closure and never enter the
       persistent map; change detection there is reported as "expected" rather than as an anomaly
-- [ ] **Finding the zones (data-driven):** M7/M8 statistics over sessions → a per-cell
+- [x] **Finding the zones (data-driven):** M7/M8 statistics over sessions → a per-cell
       *change-frequency* heat map (appeared/disappeared events and pruned points per m² per
       session). Cells above a threshold are proposed as zones; a person approves or edits them
-- [ ] Zone editing without code: draw in Foxglove (map + heat map shown) or edit the YAML; a
-      `zones` CLI `propose` / `apply` / `show`
-- [ ] ROS 2: zones loaded with the map, reloadable at runtime (service), published as markers
-- [ ] Interaction with A: zones are absolute (all heights) unless a height range is given;
+- [x] Zone editing without code: edit the YAML; `turkey_zones propose` / `show`
+- [ ] Draw zones in Foxglove
+- [x] ROS 2: zones loaded with the map, published as latched markers (`~/zones`)
+- [ ] Reload zones at runtime (service)
+- [x] Interaction with A: zones are absolute (all heights) unless a height range is given;
       above-band points inside a zone, e.g. ceiling over a dock, can stay usable
 - [ ] Per-object change counts (M8 object clusters) feed the zone proposals
 - [ ] Time-dependent zones: change heat map split by hour / weekday (docks and staging change
@@ -692,9 +700,9 @@ of guessing.
       zones and check loop candidates in repetitive aisles (📖 HB §16.4, p. 483–487)
 
 **Verify**
-- [ ] Unit: point-in-polygon with height range, incl. concave polygons and zone edges
-- [ ] Synthetic multi-session: a region whose boxes are shuffled every session is proposed as a
-      zone after ≤ 3 sessions; static regions are never proposed
+- [x] Unit: point-in-polygon with height range, incl. concave polygons and zone edges
+- [x] Synthetic multi-session: a region whose boxes are shuffled every session is proposed as a
+      zone after ≤ 3 sessions (2 in the test); static regions are never proposed
 - [ ] Relocalization in D20 with zones on vs. off: fewer wrong or rejected matches, same or
       better success rate
 

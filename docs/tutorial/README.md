@@ -27,6 +27,7 @@ an hour and has the same parts:
 | 8 | [The voxel map and change detection](08_voxels.md) | ch. 10 | M8 |
 | 9 | [Turkey in ROS 2](09_ros.md) | — | M9 |
 | 10 | [Measuring a SLAM system](10_evaluation.md) | ch. 11 | M10 |
+| 11 | [Changing spaces: height band and exclusion zones](11_changing_spaces.md) | ch. 09 §6a | M12 |
 
 **Conventions.** Commands run inside the dev container. Either open a shell with
 `docker compose run --rm shell` and type them, or prefix a single command with

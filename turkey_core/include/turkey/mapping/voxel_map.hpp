@@ -64,6 +64,7 @@ struct ChangeEvent {
   double t = 0.0;
   gtsam::Point3 center;   ///< voxel centre, map frame
   bool appeared = false;  ///< true: free → occupied; false: occupied → free
+  bool expected = false;  ///< inside an exclusion zone (M12): a change there is normal
 };
 
 /// The ROS nav_msgs/OccupancyGrid convention: −1 unknown, 0 free, 100 occupied; row-major, row = y.

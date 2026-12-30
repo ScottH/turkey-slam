@@ -34,6 +34,7 @@
 #include <gtsam/base/Vector.h>
 #include <gtsam/geometry/Pose3.h>
 
+#include <limits>
 #include <opencv2/core.hpp>
 #include <string>
 #include <vector>
@@ -84,6 +85,8 @@ struct KeyframeMap {
   /// Rectified camera the 3D points refer to: fx, fy, cx, cy, baseline, width, height.
   double fx = 0, fy = 0, cx = 0, cy = 0, baseline = 0;
   int width = 0, height = 0;
+  /// Floor height in the map frame (M12; NaN: unknown). Optional in the file: older maps load.
+  double floor_z = std::numeric_limits<double>::quiet_NaN();
   std::vector<MapSession> sessions;
   std::vector<MapKeyframe> keyframes;
   std::vector<MapEdge> edges;

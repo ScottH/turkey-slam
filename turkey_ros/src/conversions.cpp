@@ -154,10 +154,66 @@ visualization_msgs::msg::MarkerArray changeMarkers(const builtin_interfaces::msg
   return out;
 }
 
-visualization_msgs::msg::MarkerArray poseGraphMarkers(const builtin_interfaces::msg::Time& stamp,
-                                                      const std::string& frame,
-                                                      const std::map<int, gtsam::Point3>& keyframes,
-                                                      const std::vector<turkey::LoopEvent>& loops) {
+visualization_msgs::msg::MarkerArray zoneMarkers(const builtin_interfaces::msg::Time& stamp,
+                                                 const std::string& frame,
+                                                 const std::vector<turkey::Zone>& zones,
+                                                 std::optional<double> floor, double band_min,
+                                                 double band_max, const Eigen::Vector4d& extent) {
+  visualization_msgs::msg::MarkerArray out;
+  int id = 0;
+  auto base = [&](const std::string& ns, int type) {
+    visualization_msgs::msg::Marker m;
+    m.header.stamp = stamp;
+    m.header.frame_id = frame;
+    m.ns = ns;
+    m.id = id++;
+    m.type = type;
+    m.action = visualization_msgs::msg::Marker::ADD;
+    m.pose.orientation.w = 1.0;
+    return m;
+  };
+  const double z0 = floor ? *floor + 0.02 : 0.0;
+  for (const auto& zone : zones) {
+    auto m = base("zones", visualization_msgs::msg::Marker::LINE_STRIP);
+    m.scale.x = 0.05;
+    m.color.r = 1.0f;
+    m.color.g = 0.55f;
+    m.color.a = 0.9f;
+    for (std::size_t i = 0; i <= zone.polygon.size(); ++i) {
+      const auto& v = zone.polygon[i % zone.polygon.size()];
+      geometry_msgs::msg::Point p;
+      p.x = v.x();
+      p.y = v.y();
+      p.z = z0;
+      m.points.push_back(p);
+    }
+    out.markers.push_back(m);
+  }
+  if (floor) {
+    auto plane = [&](const std::string& ns, double z, float r, float g, float b) {
+      auto m = base(ns, visualization_msgs::msg::Marker::CUBE);
+      m.pose.position.x = 0.5 * (extent[0] + extent[2]);
+      m.pose.position.y = 0.5 * (extent[1] + extent[3]);
+      m.pose.position.z = z;
+      m.scale.x = std::max(0.1, extent[2] - extent[0]);
+      m.scale.y = std::max(0.1, extent[3] - extent[1]);
+      m.scale.z = 0.005;
+      m.color.r = r;
+      m.color.g = g;
+      m.color.b = b;
+      m.color.a = 0.2f;
+      out.markers.push_back(m);
+    };
+    plane("floor", *floor, 0.6f, 0.6f, 0.6f);
+    plane("band_min", *floor + band_min, 0.2f, 0.8f, 0.3f);
+    if (std::isfinite(band_max)) plane("band_max", *floor + band_max, 0.2f, 0.5f, 0.9f);
+  }
+  return out;
+}
+
+visualization_msgs::msg::MarkerArray poseGraphMarkers(
+    const builtin_interfaces::msg::Time& stamp, const std::string& frame,
+    const std::map<int, gtsam::Point3>& keyframes, const std::vector<turkey::LoopEvent>& loops) {
   auto point = [](const gtsam::Point3& p) {
     geometry_msgs::msg::Point q;
     q.x = p.x();
