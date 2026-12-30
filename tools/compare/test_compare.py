@@ -62,7 +62,8 @@ class CompareTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_with(self, trajectory, exit_code=0, name='final.tum', outputs=None):
+    def run_with(self, trajectory, exit_code=0, name='final.tum', outputs=None,
+                 final_poses='frames'):
         prepared, run = self.dir / 'prepared', self.dir / 'run'
         frames = cs.prepare(self.dir / 'source', prepared)
         (run / 'raw').mkdir(parents=True, exist_ok=True)
@@ -71,7 +72,7 @@ class CompareTest(unittest.TestCase):
             {'exit_code': exit_code, 'cpu_s': 40.0, 'wall_s': 20.0, 'rss_peak_mb': 100.0}))
         return cs.score({'system': 'x', 'sequence': 'q', 'group': 'g', 'start': 0,
                          'frames': frames, 'prepared': str(prepared), 'run': str(run)},
-                        {'outputs': outputs or {'final': name}, 'final_poses': 'frames'})
+                        {'outputs': outputs or {'final': name}, 'final_poses': final_poses})
 
     def test_prepare_keeps_only_true_pairs(self):
         n = cs.prepare(self.dir / 'source', self.dir / 'p', start_frame=2)
@@ -105,6 +106,14 @@ class CompareTest(unittest.TestCase):
         self.assertIn('partial', text)
         self.assertIn('50%', text)
         self.assertIsNone(median)  # never part of a mean
+
+    def test_keyframes_do_not_hide_a_tracking_gap(self):
+        tracked = [i for i in range(N) if not N // 3 < i < N // 2]
+        self.run_with(tum(tracked), name='live.tum')
+        row = self.run_with(tum(tracked[::10] + [N - 1]), outputs={
+            'online': 'live.tum', 'final': 'final.tum'}, final_poses='keyframes')
+        self.assertEqual(row['online']['status'], 'partial')
+        self.assertEqual(row['final']['status'], 'partial')
 
     def test_failures_stay_visible(self):
         good = self.run_with(tum(range(N)))

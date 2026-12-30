@@ -226,6 +226,9 @@ def score(run, system):
             continue
         sparse = kind == 'final' and system['final_poses'] == 'keyframes'
         result['coverage'] = coverage(est[:, 0], frames, sparse)
+        if sparse and row.get('online', {}).get('coverage'):
+            # The span of the keyframes hides a gap in the middle; the live poses show it.
+            result['coverage'] = min(result['coverage'], row['online']['coverage'])
         result['first_after_s'] = float(est[0, 0] - frames[0])
         scored = evaluate(folder, target.name)
         result['ate_m'] = scored['ate_rmse_m']
