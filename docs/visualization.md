@@ -105,6 +105,25 @@ settings and pick the topic from the table above. Every message path for plots i
 * **Bias estimates still moving after the first ~10 s**: weak excitation or a noise model that
   doesn't match the IMU.
 
+## Comparing systems
+
+After a comparison with other SLAM systems (`tools/compare/run.sh`, [benchmarks.md](benchmarks.md)),
+export one sequence and open the MCAP file with **`tools/foxglove/turkey_compare_layout.json`**:
+
+```bash
+docker compose run --rm shell /ws/src/turkey_slam/tools/compare/to_mcap.py \
+  /data/results/compare/<name> euroc_MH_01_easy
+```
+
+| Panel | Shows |
+|---|---|
+| **3D: final** | ground truth (grey) and every system's final trajectory, aligned as it is scored: Turkey blue, RTAB-Map orange, ORB-SLAM3 green |
+| **3D: online** (top-down) | the live poses with loop closure; jumps are loop corrections |
+| **Plot: online / odometry error** | position error over time per system: where on the path each one loses accuracy |
+
+Topics: `/<system>/<odometry|online|final>/path` (`nav_msgs/Path`), `/pose`
+(`geometry_msgs/PoseStamped`), `/error` (`std_msgs/Float64`, metres), and `/groundtruth/path`.
+
 ## Topics
 
 | Topic | Type | Notes |

@@ -1,0 +1,282 @@
+{
+  "configById": {
+    "3D!final": {
+      "cameraState": {
+        "distance": 20,
+        "perspective": true,
+        "phi": 50,
+        "thetaOffset": 30,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 5000
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {},
+      "transforms": {},
+      "topics": {
+        "/groundtruth/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#9a9a9aff",
+            "#9a9a9aff"
+          ]
+        },
+        "/turkey/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#2f7de1ff",
+            "#2f7de1ff"
+          ]
+        },
+        "/turkey/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        },
+        "/rtabmap/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#e8862eff",
+            "#e8862eff"
+          ]
+        },
+        "/rtabmap/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        },
+        "/orbslam3/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#2ca05aff",
+            "#2ca05aff"
+          ]
+        },
+        "/orbslam3/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {
+        "grid": {
+          "visible": true,
+          "layerId": "foxglove.Grid",
+          "frameId": "map",
+          "size": 20,
+          "divisions": 20,
+          "color": "#80808040"
+        }
+      },
+      "foxglovePanelTitle": "final trajectories"
+    },
+    "3D!online": {
+      "cameraState": {
+        "distance": 20,
+        "perspective": false,
+        "phi": 0,
+        "thetaOffset": 30,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 5000
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {},
+      "transforms": {},
+      "topics": {
+        "/groundtruth/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#9a9a9aff",
+            "#9a9a9aff"
+          ]
+        },
+        "/turkey/online/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#2f7de1ff",
+            "#2f7de1ff"
+          ]
+        },
+        "/turkey/online/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        },
+        "/rtabmap/online/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#e8862eff",
+            "#e8862eff"
+          ]
+        },
+        "/rtabmap/online/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        },
+        "/orbslam3/online/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#2ca05aff",
+            "#2ca05aff"
+          ]
+        },
+        "/orbslam3/online/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {
+        "grid": {
+          "visible": true,
+          "layerId": "foxglove.Grid",
+          "frameId": "map",
+          "size": 20,
+          "divisions": 20,
+          "color": "#80808040"
+        }
+      },
+      "foxglovePanelTitle": "online trajectories"
+    },
+    "Plot!online": {
+      "paths": [
+        {
+          "value": "/turkey/online/error.data",
+          "label": "turkey",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#2f7de1"
+        },
+        {
+          "value": "/rtabmap/online/error.data",
+          "label": "rtabmap",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#e8862e"
+        },
+        {
+          "value": "/orbslam3/online/error.data",
+          "label": "orbslam3",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#2ca05a"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "minYValue": 0,
+      "foxglovePanelTitle": "online: position error [m]"
+    },
+    "Plot!odometry": {
+      "paths": [
+        {
+          "value": "/turkey/odometry/error.data",
+          "label": "turkey",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#2f7de1"
+        },
+        {
+          "value": "/rtabmap/odometry/error.data",
+          "label": "rtabmap",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#e8862e"
+        },
+        {
+          "value": "/orbslam3_odometry/odometry/error.data",
+          "label": "orbslam3",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#2ca05a"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "minYValue": 0,
+      "foxglovePanelTitle": "odometry: position error [m]"
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "direction": "row",
+    "splitPercentage": 55,
+    "first": "3D!final",
+    "second": {
+      "direction": "column",
+      "splitPercentage": 45,
+      "first": "3D!online",
+      "second": {
+        "direction": "column",
+        "first": "Plot!online",
+        "second": "Plot!odometry"
+      }
+    }
+  }
+}

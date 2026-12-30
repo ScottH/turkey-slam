@@ -93,6 +93,12 @@ jobs:
             /ws/src/turkey_slam/tools/ros_replay_check.py --set estimator.pipelined=true \
             --out /data/results/ros_replay_check_pipelined
 
+      # The scoring of the comparison with other SLAM systems (roadmap M14), on synthetic data. The
+      # comparison itself takes hours and runs by hand (tools/compare/run.sh).
+      - name: Comparison harness tests
+        run: |
+          docker compose run --rm -T shell /ws/src/turkey_slam/tools/compare/test_compare.py
+
       - name: Upload regression report
         if: always()
         uses: actions/upload-artifact@v4

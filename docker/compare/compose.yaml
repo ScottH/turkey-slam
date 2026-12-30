@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Other SLAM systems for the comparison (roadmap M14). Used by tools/compare/run.sh; Turkey itself
+# runs in the normal dev image. Each system is a separate program in its own image and nothing here
+# is linked into Turkey. The images are built locally and not published.
+
+x-compare: &compare
+  user: "${TURKEY_UID:-1000}:${TURKEY_GID:-1000}"
+  network_mode: none
+  volumes:
+    - ../..:/ws/src/turkey_slam:ro
+    - ${TURKEY_DATA_DIR:-../../data}:/data
+
+services:
+  rtabmap:
+    <<: *compare
+    image: turkey/compare-rtabmap
+    build: {context: rtabmap, network: host}
+
+  # Compiled with -march=native, as its authors do: build it on the machine that runs it.
+  orbslam3:
+    <<: *compare
+    image: turkey/compare-orbslam3
+    build: {context: orbslam3, network: host}
