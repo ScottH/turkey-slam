@@ -51,6 +51,7 @@ Laptop, office2 live unless noted. "Worker" is a frame's whole turn on the worke
 | 12 | #36 | prune every 50 scans, no inner-node refresh while mapping, tree size cached | all | office: integration 169 → 91 s (maintenance 38 → 12 s), map publish 821 → 104 ms; run 337 → 316 s; deterministic replay 429 → 392 s | identical map (inner nodes refreshed before saving) |
 | 13 | #36 | localization-only mode (`mapping.localization_only`) | option | EuRoC / TUM-VI query sessions: loop closer −34 %, wall time −23 % | pose error as in mapping mode on all 13 pairs |
 | 14 | #41 | voxel rebuild on all cores: rays of 8 scans at once, tree updates split by 16-voxel block | all | office (loaded laptop, A/B): finishing after the walk 35.5 → 17.7 s, run 331 → 312 s; rebuild slice p95 254 → 103 ms; frames dropped 1170 → 634 | byte-identical octree (unit test), grid and trajectories (office2 replay vs main) |
+| 15 | #43 | end of run: finalize no longer starved by the voxel thread's one-scan slices; queued scans get their disparities in parallel | live (threaded loop closer) | office (loaded laptop): final rebuild 26.1 s of one-scan slices → batched (16.6 s, at higher load); walk end → finished 30.3 → 17–24 s; backlog of 6 scans worked off in 2.6 s (25 scans took 6.3 s before) | identical (office2 replay vs main; replay checks) |
 
 ### 0. The first profile (PR #27)
 
@@ -452,9 +453,42 @@ loops to main.
 
 What is left of the tail is no longer the rebuild: the last one finished in the voxel thread's
 ordinary one-scan slices while it worked off the integration jobs (disparity + integration,
-~350 ms each under load) still queued when the walk ended. Next lever: give the end-of-run
-drain the same treatment — integrate the queued scans' disparities in parallel, or skip
-integrating scans that a pending rebuild will re-integrate anyway.
+~350 ms each under load) still queued when the walk ended — or so it seemed; #15 measured it.
+
+### 15. The end of a run (PR #43)
+
+To see what the 17.7 s after the walk were, the node now logs how the end of a run is spent
+(`finishing: …` lines): the loop closer's queued keyframes, the voxel thread's queued scans, and
+the final rebuild (with its scans left and a rays / nodes / updates split). The first
+measurement contradicted the guess above:
+
+* **The queues were small:** 1 keyframe and 12 scans, worked off in 3.6 s.
+* **The final rebuild was starved:** `finalizeVoxels()` would finish a running rebuild in
+  8-scan parallel batches, but the voxel thread, idle now, kept taking one-scan slices and
+  re-took the voxel lock right after each. `std::mutex` is not fair, so finalize waited until the
+  slices had done the whole rebuild: 26.1 s. Now finalize sets a hold; the voxel thread sleeps
+  instead of slicing, and the rebuild runs in batches.
+* **Under heavy load the queues do grow** (a run at load average 18: 45 keyframes, 7.6 s; 25 scans,
+  6.3 s). The voxel thread now takes up to 4 queued scans at once and computes their dense
+  disparities in parallel (SGBM uses only part of the cores by itself), then integrates them in
+  queue order as before.
+
+Big office loop, live-paced, laptop. Two other jobs ran meanwhile, at a load average that varied
+from 7 to 18 between runs, so read the rows as what the end of the run consists of more than as
+an exact comparison:
+
+| run | load average | queued at walk end (keyframes / scans) | queues done in | final rebuild | walk end → finished |
+|---|---|---|---|---|---|
+| main (#41), instrumented | ~7 | 1 / 12 | 3.6 s | 26.1 s (starved: one-scan slices) | 30.3 s |
+| + hold | ~13 | 0 / 0 | 0 s | 16.6 s (batches) | 17.2 s |
+| + hold | ~18 | 45 / 25 | 13.9 s | 252 scans, 18.5 s | 33.0 s |
+| **+ parallel disparities** | ~13 | 2 / 6 | **3.2 s** | 263 scans, 20.3 s | 24.4 s |
+
+What is left is one full rebuild: the last loop correction comes as the walk closes the loop,
+so (almost) every scan is re-integrated at the end. Its split on office2 (deterministic, 53 of
+55 scans at the end, 4.2 s): **ray casting 2.2 s**, voxel updates 0.6 s, shared nodes 0, and
+~1.4 s for pruning and re-indexing the new tree at the swap. Next levers: cheaper ray casting
+(it now dominates), and the swap's two whole-tree walks.
 
 ## What did not help
 

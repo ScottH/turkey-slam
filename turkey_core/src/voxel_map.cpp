@@ -624,6 +624,7 @@ void VoxelMap::beginRebuild(const std::vector<std::pair<int, gtsam::Pose3>>& pos
   next_->setClampingThresMin(config_.voxel_clamp_min);
   next_->setClampingThresMax(config_.voxel_clamp_max);
   next_pos_ = 0;
+  rebuild_timing_ = RebuildTiming{};
   next_poses_ = std::unordered_map<int, gtsam::Pose3>(poses.begin(), poses.end());
 }
 
@@ -657,6 +658,11 @@ void VoxelMap::rebuildScans(std::size_t first, std::size_t last) {
   const auto ownerOf = [owners](uint64_t block) {
     return static_cast<std::size_t>(((block * 0x9E3779B97F4A7C15ull) >> 32) % owners);
   };
+  using Clock = std::chrono::steady_clock;
+  const auto ms = [](Clock::time_point a, Clock::time_point b) {
+    return std::chrono::duration<double, std::milli>(b - a).count();
+  };
+  const auto t_rays = Clock::now();
   parallelFor(n, threads, [&](std::size_t i) {
     prepareRays(scans_[first + i].T_map_cam, scans_[first + i].points(), jobs_[i].get());
   });
@@ -679,6 +685,7 @@ void VoxelMap::rebuildScans(std::size_t first, std::size_t last) {
     std::sort(job.blocks.begin(), job.blocks.end());
     job.blocks.erase(std::unique(job.blocks.begin(), job.blocks.end()), job.blocks.end());
   });
+  const auto t_nodes = Clock::now();
   // Shared nodes, root to block level, on this thread.
   auto* tree = static_cast<RebuildTree*>(next_.get());
   const int depth = static_cast<int>(tree->getTreeDepth());
@@ -698,6 +705,7 @@ void VoxelMap::rebuildScans(std::size_t first, std::size_t last) {
   // Voxel updates, block by block. A new leaf starts at log-odds 0, as OctoMap's updateNode()
   // creates it; an existing one gets OctoMap's clamped update (the map being rebuilt is never
   // pruned, so there are no pruned blocks to expand).
+  const auto t_updates = Clock::now();
   const float l_hit = tree->getProbHitLog(), l_miss = tree->getProbMissLog();
   std::vector<std::size_t> created(owners, 0);
   octomap::OcTreeNode* root = tree->rootNode();
@@ -720,6 +728,11 @@ void VoxelMap::rebuildScans(std::size_t first, std::size_t last) {
   std::size_t total = 0;
   for (const std::size_t c : created) total += c;
   tree->addNodes(total);
+  const auto t_end = Clock::now();
+  rebuild_timing_.rays_ms += ms(t_rays, t_nodes);
+  rebuild_timing_.nodes_ms += ms(t_nodes, t_updates);
+  rebuild_timing_.updates_ms += ms(t_updates, t_end);
+  rebuild_timing_.scans += n;
 }
 
 bool VoxelMap::rebuildStep(int max_scans) {

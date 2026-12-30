@@ -283,6 +283,10 @@ Two lessons from that office loop:
   use (a count of every leaf) at every publish, under the voxel lock. Nothing reads inner nodes
   while mapping (every query reads leaves), so they are refreshed only before saving, pruning
   runs every 50 scans, and the size is cached. Integration per scan halved.
+* **An idle thread can starve a waiting one.** At the end of a run the final rebuild is finished
+  in parallel batches, but the voxel thread, idle, kept taking one-scan slices and re-taking the
+  lock immediately; a mutex is not fair, so the batches never got it. The end of a run now holds
+  the voxel thread's slicing while it finishes the rebuild itself.
 
 ### 8.4 Rebuilding on all cores
 

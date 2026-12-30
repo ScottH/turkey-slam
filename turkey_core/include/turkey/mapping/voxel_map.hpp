@@ -104,6 +104,14 @@ class VoxelMap {
   void beginRebuild(const std::vector<std::pair<int, gtsam::Pose3>>& poses);
   bool rebuildStep(int max_scans);
   bool rebuilding() const { return next_ != nullptr; }
+  /// Where the current (or last) rebuild's time went [ms]: rays, shared nodes, voxel updates.
+  struct RebuildTiming {
+    double rays_ms = 0, nodes_ms = 0, updates_ms = 0;
+    std::size_t scans = 0;
+  };
+  const RebuildTiming& rebuildTiming() const { return rebuild_timing_; }
+  /// Stored scans a running rebuild has not re-integrated yet (0 when idle).
+  std::size_t rebuildRemaining() const { return next_ ? scans_.size() - next_pos_ : 0; }
   /// During a sliced rebuild: how far `poses` are from the poses it is rebuilding at (largest
   /// translation [m] and rotation [rad]); a newer loop correction may have made it stale.
   void rebuildTargetChange(const std::vector<std::pair<int, gtsam::Pose3>>& poses,
@@ -198,7 +206,8 @@ class VoxelMap {
   int scans_since_maintenance_ = 0;
   class RebuildTree;
   std::unique_ptr<octomap::OcTree> next_;  ///< map being rebuilt (sliced), null when idle
-  std::size_t next_pos_ = 0;               ///< next stored scan to re-integrate into next_
+  RebuildTiming rebuild_timing_;
+  std::size_t next_pos_ = 0;  ///< next stored scan to re-integrate into next_
   std::unordered_map<int, gtsam::Pose3> next_poses_;
   int appeared_ = 0, disappeared_ = 0;
   std::size_t tree_bytes_ = 0;  ///< treeBytes(), refreshed at maintain() / load()
