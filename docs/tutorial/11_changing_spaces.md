@@ -44,10 +44,10 @@ TUM-VI rooms (hand-held at ~1.5 m, floor detected at −1.1 to −1.2 m):
 
 | Band from | Points kept | Loops | SLAM ATE |
 |---|---:|---:|---:|
-| off | 100 % | ~125 | 1.7 cm |
-| 0.6 m | ~88 % | ~120 | 1.7 cm |
-| 1.2 m | ~58 % | ~95 | 2.0 cm |
-| 1.83 m | ~26 % | ~27 | 3.6 cm |
+| off | 100 % | ~124 | 1.7 cm |
+| 0.6 m | ~89 % | ~119 | 1.8 cm |
+| 1.2 m | ~59 % | ~94 | 2.3 cm |
+| 1.83 m | ~27 % | ~25 | 3.7 cm |
 
 The full table, with EuRoC, is in `docs/benchmarks.md` (M12). The 1.83 m default leaves about a
 quarter of the points in these low rooms and costs three quarters of the loops. That is the
