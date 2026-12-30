@@ -72,9 +72,27 @@ std::optional<SlamSystem::Output> SlamSystem::addStereo(double t, const cv::Mat&
   return collect();
 }
 
+void SlamSystem::addDepth(double t, const cv::Mat& depth) {
+  if (depth.empty() || config_.mapping.depth_source != "camera") return;
+  const int64_t ns = std::llround(t * 1e9);
+  if (const auto it = keyframe_at_.find(ns); it != keyframe_at_.end()) {
+    if (loop_closer_) loop_closer_->attachDepth(it->second, depth);  // late: keyframe already out
+    keyframe_at_.erase(it);
+    return;
+  }
+  depth_[ns] = depth;
+  while (depth_.size() > 30) depth_.erase(depth_.begin());  // ~1 s: frames come within a few
+}
+
 std::optional<SlamSystem::Output> SlamSystem::collect() {
   auto result = odometry_.collect();
   if (!result) return std::nullopt;
+  cv::Mat depth;
+  if (!depth_.empty()) {
+    const auto it = depth_.find(std::llround(result->t * 1e9));
+    if (it != depth_.end()) depth = it->second;
+    depth_.erase(depth_.begin(), depth_.upper_bound(std::llround(result->t * 1e9)));
+  }
   const auto& odo = result->odometry;
   Output out;
   out.t = result->t;
@@ -91,8 +109,19 @@ std::optional<SlamSystem::Output> SlamSystem::collect() {
     last_map_t_ = odo.t;
     const auto t0 = std::chrono::steady_clock::now();
     out.keyframe_id = next_keyframe_id_++;
-    loop_closer_->addKeyframe(
-        {out.keyframe_id, odo.t, odo.state.pose(), result->left, result->right, span_});
+    KeyframeInput in;
+    in.id = out.keyframe_id;
+    in.t = odo.t;
+    in.T_odom_body = odo.state.pose();
+    in.left = result->left;
+    in.right = result->right;
+    in.depth = depth;
+    in.odometry_span = span_;
+    if (depth.empty() && config_.mapping.depth_source == "camera") {
+      keyframe_at_[std::llround(odo.t * 1e9)] = out.keyframe_id;  // its depth may still come
+      while (keyframe_at_.size() > 30) keyframe_at_.erase(keyframe_at_.begin());
+    }
+    loop_closer_->addKeyframe(std::move(in));
     span_ = 1;
     out.loop_ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

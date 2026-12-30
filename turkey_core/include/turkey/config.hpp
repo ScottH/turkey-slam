@@ -265,6 +265,12 @@ struct MappingConfig {
   /// map-point changes or rebuilds, and the map cannot be saved. (Loops within the session still
   /// correct its drift where it leaves the map.) Without a loaded map this has no effect.
   bool localization_only = false;
+  /// Where the mapping back end (persistence observations, voxel integration) gets dense depth:
+  /// "stereo" = Turkey's own semi-global matching on the IR pair; "camera" = the camera's
+  /// hardware depth (ROS node: /camera/depth/image_raw), which costs nothing on the host. Used
+  /// only where it lies pixel for pixel on the rectified left image (calibration from
+  /// camera_info); keyframes without a depth image fall back to stereo.
+  std::string depth_source = "stereo";
   // Dense voxel map (M8, theory ch. 10). Probabilities are OctoMap's defaults [Hornung13].
   bool voxel_enable = true;
   double voxel_size_m = 0.05;

@@ -55,6 +55,7 @@
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -94,6 +95,9 @@ struct KeyframeInput {
   double t = 0.0;
   gtsam::Pose3 T_odom_body;  ///< odometry estimate of the body pose
   cv::Mat left, right;       ///< raw 8-bit images
+  /// Optional hardware depth registered to the rectified left image (CV_16UC1 mm): replaces
+  /// stereo matching for persistence and voxels (MappingConfig::depth_source, sensors/depth_image)
+  cv::Mat depth;
   /// Estimator keyframes since the previous keyframe given here (1: none skipped). With map
   /// keyframes by motion (LoopClosureConfig::map_keyframe_*) one odometry edge stands for
   /// `odometry_span` estimator steps, so its sigmas grow by √span, as chaining them would.
@@ -230,6 +234,16 @@ class LoopCloser {
 
   // --- long-term operation in changing spaces (M12) ---------------------------------------------
   const MapFilter& mapFilter() const { return filter_; }
+  /// Hardware depth for keyframe `id` that arrived after the keyframe was handed over (the
+  /// camera publishes depth a little after the IR pair). Used if it is there by the time the
+  /// keyframe's dense disparity is computed (loop-closure / voxel thread); thread-safe.
+  void attachDepth(int id, const cv::Mat& depth);
+  /// Dense depth used so far: from the camera's depth image / from stereo matching (scans and
+  /// persistence observations; each keyframe computes it at most once per thread).
+  void depthSourceCounts(int* camera, int* stereo) const {
+    *camera = depth_from_camera_.load();
+    *stereo = depth_from_stereo_.load();
+  }
   void setZones(std::vector<Zone> zones);
   /// Per keyframe (in the map): share of its 3-D points the height band / zones keep.
   std::vector<double> keepRatios() const;
@@ -298,7 +312,13 @@ class LoopCloser {
   mutable std::mutex voxel_mutex_;  ///< guards voxels_, events_, rebuilds_
   std::vector<ChangeEvent> events_;
   int rebuilds_ = 0;
-  MapFilter filter_;  ///< M12; floor and zones change, guarded by state_mutex_
+  std::atomic<int> depth_from_camera_{0}, depth_from_stereo_{0};
+  /// Dense disparity of a keyframe for the mapping back end: from its depth image if it has one
+  /// (and depth_source is "camera"), else stereo matching.
+  cv::Mat denseDisparity(int id, const cv::Mat& left, const cv::Mat& right, cv::Mat depth);
+  std::mutex attached_depth_mutex_;
+  std::map<int, cv::Mat> attached_depth_;  ///< attachDepth(), newest 64 keyframes
+  MapFilter filter_;                       ///< M12; floor and zones change, guarded by state_mutex_
   double last_floor_t_ = -1e18;
   std::vector<double> keep_ratios_;  ///< guarded by state_mutex_
   double last_rebuild_s_ = 0.0;
@@ -353,7 +373,7 @@ class LoopCloser {
   struct VoxelJob {
     int id = -1;
     double t = 0.0;
-    cv::Mat left, right;
+    cv::Mat left, right, depth;
   };
   std::mutex voxel_queue_mutex_;
   std::deque<VoxelJob> voxel_queue_;

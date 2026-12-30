@@ -302,6 +302,7 @@ void visit(V& v, LoopClosureConfig& c) {
 template <class V>
 void visit(V& v, MappingConfig& c) {
   v.field("localization_only", c.localization_only);
+  v.field("depth_source", c.depth_source);
   v.field("voxel_size_m", c.voxel_size_m);
   v.field("max_integration_range_m", c.max_integration_range_m);
   v.field("grid_min_height_m", c.grid_min_height_m);
@@ -494,6 +495,8 @@ std::vector<std::string> Config::validate() const {
         "§8.1); enable standstill handling");
   }
   require(mapping.voxel_size_m > 0.005, "mapping.voxel_size_m must be > 5 mm");
+  require(mapping.depth_source == "stereo" || mapping.depth_source == "camera",
+          "mapping.depth_source must be 'stereo' or 'camera'");
   require(mapping.band_max_height_m > mapping.band_min_height_m,
           "mapping.band_max_height_m must be above band_min_height_m");
   require(mapping.grid_max_height_m > mapping.grid_min_height_m,
