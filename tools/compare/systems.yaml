@@ -13,6 +13,7 @@
 #              `*.csv` files are live logs with map id and state (see live_segment() in
 #              tools/compare_systems.py); `*.tum` files are used as they are
 #   final_poses  frames | keyframes: what `final` contains (decides how coverage is computed)
+#   starts     only these start frames (default: all requested)
 #   paced      true: the runner feeds frames in real time; false: as fast as it can, every frame
 #   published  the paper's SE(3) ATE [m] of `final`, for the sanity gate
 
@@ -32,6 +33,7 @@ systems:
 
   turkey_dense:
     label: Turkey + voxel map
+    starts: [0]                          # for the cost table; the trajectory is the same
     licence: Apache-2.0
     service: shell
     command: "/ws/install/turkey_core/lib/turkey_core/run_vio {seq} {config} {raw}"

@@ -12,7 +12,9 @@ Three trajectories are scored, in separate tables, because they answer different
 (docs/theory/11_evaluation.md §3.1): `odometry` (live, no loop closure), `online` (live, loops
 included) and `final` (after the last optimization).
 
-A run COMPLETES if it exits cleanly and its trajectory covers at least 90 % of the sequence.
+A run COMPLETES if it exits cleanly, gives its first pose within 15 s and from then on covers at
+least 90 % of the sequence. (Waiting for motion to initialize the IMU is not losing track; the
+delay has its own column.)
 Tables show the median [min–max] over completed runs, and how many completed if not all did.
 `partial`: no run completed, but some tracked a part of the sequence.
 """
@@ -48,6 +50,7 @@ REPO = HERE.parent
 DATA = pathlib.Path(os.environ.get('TURKEY_DATA', '/data'))
 KINDS = ('odometry', 'online', 'final')
 MIN_COVERAGE = 0.9
+MAX_START_S = 15.0
 SANITY_FACTOR = 1.5
 TRACKED_STATES = (2, 3, 5)  # ORB-SLAM3: OK, RECENTLY_LOST (IMU-propagated), OK_KLT
 
@@ -99,6 +102,8 @@ def plan(args):
             frames = prepare(source, prepared, start)
             for name in names:
                 system = {**systems[name], 'name': name}
+                if start not in system.get('starts', args.starts):
+                    continue
                 run = args.out / 'runs' / name / seq['name'] / f's{start}'
                 command = system['command'].format(
                     seq=prepared, config=config_for(system, group, args.out), raw=run / 'raw')
@@ -168,10 +173,14 @@ def live_segment(path):
 
 
 def coverage(times, frames, sparse):
-    """Fraction of the sequence a trajectory covers. Keyframes are sparse by design: use their span."""
+    """Fraction of the sequence, from a trajectory's first pose on, that it covers.
+
+    Keyframes are sparse by design: use their span.
+    """
     if len(times) == 0:
         return 0.0
-    if sparse:
+    frames = frames[frames >= times[0] - 1e-3]
+    if sparse and len(frames) > 1:
         return float(min(1.0, (times[-1] - times[0]) / (frames[-1] - frames[0])))
     return min(1.0, len(times) / len(frames))
 
@@ -223,7 +232,9 @@ def score(run, system):
         result['ate4_m'] = ate_4dof(gt, est)
         if not sparse:
             result['drift_5m_percent'] = drift(gt, est)[5.0][0]
-        result['status'] = 'ok' if result['coverage'] >= MIN_COVERAGE else 'partial'
+        complete = (result['coverage'] >= MIN_COVERAGE
+                    and result['first_after_s'] <= MAX_START_S)
+        result['status'] = 'ok' if complete else 'partial'
     return row
 
 
@@ -300,7 +311,8 @@ def report(args):
     if planned['skipped']:
         out += [f"No data for: {', '.join(planned['skipped'])}", '']
     out += ['Each cell: median [min–max] over the runs. **(k/N)**: only k of N runs completed (clean '
-            f'exit, ≥ {MIN_COVERAGE:.0%} of the sequence covered); *partial*: none did, error over the part '
+            f'exit, first pose within {MAX_START_S:.0f} s, ≥ {MIN_COVERAGE:.0%} of the rest covered); '
+            '*partial*: none did, error over the part '
             'that was tracked. ATE: RMSE in metres after SE(3) '
             'alignment; 4-DoF: yaw + translation only.', '']
     titles = {'final': 'Final trajectory (after the last optimization)',
@@ -321,7 +333,7 @@ def report(args):
             out += table(rows, systems, sequences, kind, 'drift_5m_percent', '{:.2f}')[0] + ['']
 
     out += ['## Robustness and cost', '',
-            'Means over all runs that exited cleanly. *Covered* is the live trajectory. *CPU* is CPU '
+            'Means over all runs that exited cleanly. *Covered*: live poses, from the first one on. *CPU* is CPU '
             'time per second of data (1.0 = one core busy); *wall* below 1 is faster than real '
             'time, and paced systems cannot go below it. *Frame p99* is the time of the call that '
             'tracks a frame: for Turkey and RTAB-Map it includes loop closure, which ORB-SLAM3 does '

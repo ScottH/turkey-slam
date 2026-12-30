@@ -136,6 +136,7 @@ class CompareTest(unittest.TestCase):
                                outputs={'online': 'live.csv'})['online']
         self.assertEqual(result['maps'], 2)
         self.assertEqual(result['status'], 'ok')
+        self.assertAlmostEqual(result['coverage'], 1 - 5 / (N - 10), delta=0.01)  # from the first pose on
         self.assertLess(result['ate_m'], 1e-3)
         self.assertLess(result['ate4_m'], 1e-3)
         self.assertLess(result['drift_5m_percent'], 0.1)  # orientations turned back as well
