@@ -901,7 +901,7 @@ on the same data, machine and scorer. Which systems, and why these rules:
 - [ ] **Accuracy**: causal and final ATE (SE(3) and 4-DoF) and drift at 5 m, in separate tables
 - [ ] **Robustness**: completed runs out of 5, % of the sequence tracked, time to first estimate
 - [ ] **Cost**: CPU-seconds per second of data, peak RAM, p99 frame time where the system exposes
-      it; Turkey also with the voxel map off, since the others build none
+      it; measure with dense mapping / grids off everywhere, then Turkey and RTAB-Map with them on
 - [ ] **Relocalization** in a saved map (the M6 pairs), for systems that can save and load one
 - [ ] **Lifelong and map output**, Turkey vs. RTAB-Map: the six-session TUM-VI chain (M7), map size,
       and the 2D grid each gives Nav2
