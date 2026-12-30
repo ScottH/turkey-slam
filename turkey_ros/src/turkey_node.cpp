@@ -72,6 +72,8 @@
 #include "turkey/estimator/keyframe_covariance.hpp"
 #include "turkey/imu/imu.hpp"
 #include "turkey/io/trajectory_io.hpp"
+#include "turkey/sensors/depth_image.hpp"
+#include "turkey/sensors/stereo_rig.hpp"
 #include "turkey/slam_system.hpp"
 #include "turkey/version.hpp"
 #include "turkey_interfaces/msg/status.hpp"
@@ -166,6 +168,9 @@ class TurkeyNode : public rclcpp::Node {
         declare_parameter<std::string>("right_info", "/camera/right_ir/camera_info");
     imu_topic_ = declare_parameter<std::string>("imu", "/camera/gyro_accel/sample");
     mask_topic_ = declare_parameter<std::string>("mask", "");
+    // Hardware depth (mapping.depth_source: camera): replaces stereo matching in the back end.
+    depth_topic_ = declare_parameter<std::string>("depth_image", "/camera/depth/image_raw");
+    depth_info_topic_ = declare_parameter<std::string>("depth_info", "/camera/depth/camera_info");
     metadata_topic_ = declare_parameter<std::string>("laser_metadata", "");
     laser_key_ = declare_parameter<std::string>("laser_metadata_key", "frame_laser_power");
     map_frame_ = declare_parameter<std::string>("map_frame", "map");
@@ -261,6 +266,51 @@ class TurkeyNode : public rclcpp::Node {
                                                while (masks_.size() > 100)
                                                  masks_.erase(masks_.begin());
                                              });
+    }
+    if (config_.mapping.depth_source == "camera") {
+      depth_sub_ =
+          create_subscription<Image>(depth_topic_, inputQos(200), [this](Image::ConstSharedPtr m) {
+            if (m->encoding != "16UC1" && m->encoding != "mono16") {
+              RCLCPP_WARN_ONCE(get_logger(), "depth encoding %s: expected 16UC1 (mm); ignored",
+                               m->encoding.c_str());
+              return;
+            }
+            // Copy: the message buffer does not outlive the callback.
+            cv::Mat depth = cv::Mat(static_cast<int>(m->height), static_cast<int>(m->width),
+                                    CV_16UC1, const_cast<uint8_t*>(m->data.data()), m->step)
+                                .clone();
+            const int64_t ns = stampNs(m->header.stamp);
+            std::lock_guard<std::mutex> lock(queue_mutex_);
+            // Matched to its IR frame by the nearest stamp: the driver's stamps of the two
+            // streams differ by ~1 µs in half the frames (up to 0.2 ms), never by a frame.
+            // Its frame queued (a replay runs ahead of processing): travel with it. Already
+            // processed (live: depth comes a little after the IR pair): late, for loop closure,
+            // under the frame's own stamp. Not yet seen: wait for the frame (briefly).
+            for (auto it = frames_.rbegin(); it != frames_.rend(); ++it) {
+              if (std::llabs(it->ns - ns) <= kDepthMatchNs) {
+                it->depth = depth;
+                return;
+              }
+              if (it->ns < ns) break;
+            }
+            for (auto it = processed_ns_.rbegin(); it != processed_ns_.rend(); ++it) {
+              if (std::llabs(*it - ns) <= kDepthMatchNs) {
+                late_depths_.emplace_back(*it, depth);
+                while (late_depths_.size() > 30) late_depths_.pop_front();
+                return;
+              }
+            }
+            if (ns > last_processed_ns_) {
+              depths_[ns] = depth;
+              while (depths_.size() > 30) depths_.erase(depths_.begin());
+            }
+          });
+      depth_info_sub_ = create_subscription<sensor_msgs::msg::CameraInfo>(
+          depth_info_topic_, rclcpp::SensorDataQoS(),
+          [this](sensor_msgs::msg::CameraInfo::ConstSharedPtr m) {
+            std::lock_guard<std::mutex> lock(queue_mutex_);
+            depth_info_ = m;
+          });
     }
     if (calibration_ == "camera_info") {
       auto info = [this](bool left) {
@@ -367,10 +417,11 @@ class TurkeyNode : public rclcpp::Node {
     int64_t ns = 0;
     cv::Mat left, right;
     SteadyClock::time_point received;
+    cv::Mat depth;  ///< hardware depth of this frame, attached when it arrives (depth_source)
   };
 
   void onStereo(const Image::ConstSharedPtr& left, const Image::ConstSharedPtr& right) {
-    Frame f{stampNs(left->header.stamp), toMono8(*left), toMono8(*right), SteadyClock::now()};
+    Frame f{stampNs(left->header.stamp), toMono8(*left), toMono8(*right), SteadyClock::now(), {}};
     if (f.left.empty() || f.right.empty()) {
       RCLCPP_WARN_ONCE(get_logger(), "unsupported image encoding '%s'", left->encoding.c_str());
       return;
@@ -387,6 +438,11 @@ class TurkeyNode : public rclcpp::Node {
             "live driver) on ROS domain %s?",
             static_cast<double>(f.ns) * 1e-9, frame_stamps_.rejected(), rosDomain().c_str());
         return;
+      }
+      if (const auto it = depths_.lower_bound(f.ns - kDepthMatchNs);  // depth came first
+          it != depths_.end() && std::llabs(it->first - f.ns) <= kDepthMatchNs) {
+        f.depth = it->second;
+        depths_.erase(depths_.begin(), std::next(it));
       }
       frames_.push_back(std::move(f));
       ++frames_received_;
@@ -497,12 +553,27 @@ class TurkeyNode : public rclcpp::Node {
       }
       cv::Mat mask;
       if (const auto it = masks_.find(frame.ns); it != masks_.end()) mask = it->second;
+      // This frame's depth, and depth that arrived after its frame was processed (SlamSystem
+      // attaches it to that keyframe in loop closure).
+      std::deque<std::pair<int64_t, cv::Mat>> depths;
+      depths.swap(late_depths_);
+      if (!frame.depth.empty()) depths.emplace_back(frame.ns, frame.depth);
+      last_processed_ns_ = frame.ns;
+      processed_ns_.push_back(frame.ns);
+      while (processed_ns_.size() > 30) processed_ns_.pop_front();
+      const auto depth_info = depth_info_;
       bool laser = false;
       if (const auto it = laser_on_.find(frame.ns); it != laser_on_.end()) laser = it->second;
       const int queued = static_cast<int>(frames_.size());
       busy_ = true;
       lock.unlock();
       try {
+        for (const auto& [ns, depth] : depths) {
+          if (depthUsable(depth_info, depth.size())) {
+            slam_->addDepth(static_cast<double>(ns) * 1e-9, depth);
+            ++depth_received_;
+          }
+        }
         process(frame, imu, mask, laser, queued);
       } catch (const std::exception& e) {
         RCLCPP_ERROR(get_logger(), "frame %.3f: %s", t, e.what());
@@ -524,6 +595,13 @@ class TurkeyNode : public rclcpp::Node {
     if (imu_.back().t < static_cast<double>(f.ns) * 1e-9 + imu_wait_s_) return false;
     if (!metadata_topic_.empty() && !laser_on_.count(f.ns) &&
         SteadyClock::now() - f.received < std::chrono::milliseconds(200)) {
+      return false;
+    }
+    // Replays wait for the frame's hardware depth too (up to 200 ms), so whether a keyframe
+    // maps from depth or from stereo does not depend on timing. Live, nothing waits: late depth
+    // is attached to its keyframe afterwards.
+    if (deterministic_ && config_.mapping.depth_source == "camera" && depth_ok_.value_or(true) &&
+        f.depth.empty() && SteadyClock::now() - f.received < std::chrono::milliseconds(200)) {
       return false;
     }
     return true;
@@ -567,6 +645,27 @@ class TurkeyNode : public rclcpp::Node {
     rebuildSystem();
   }
 
+  /// Hardware depth may replace stereo matching only where its pixels are the rectified left
+  /// image's (calibration from camera_info). Checked once per system build; logged.
+  bool depthUsable(const sensor_msgs::msg::CameraInfo::ConstSharedPtr& info, const cv::Size& size) {
+    if (!slam_) return false;
+    if (depth_ok_) return *depth_ok_;
+    if (!info) return false;  // no camera_info yet: wait (stereo meanwhile)
+    const cv::Mat K = cv::Mat(3, 3, CV_64F, const_cast<double*>(info->k.data())).clone();
+    std::string why;
+    depth_ok_ =
+        size == cv::Size(config_.camera.width, config_.camera.height) &&
+        turkey::depthMatchesRectifiedLeft(turkey::StereoRig(config_.camera), K, size, 0.5, &why);
+    if (*depth_ok_) {
+      RCLCPP_INFO(get_logger(), "mapping uses the camera's hardware depth (%s)",
+                  depth_topic_.c_str());
+    } else {
+      RCLCPP_WARN(get_logger(), "hardware depth not used, stereo matching instead: %s",
+                  why.empty() ? "image size differs from the IR images" : why.c_str());
+    }
+    return *depth_ok_;
+  }
+
   void collectSafely() {
     try {
       collectPending();
@@ -588,6 +687,7 @@ class TurkeyNode : public rclcpp::Node {
     trajectory_map_.clear();
     keyframes_ = 0;
     slam_ = std::make_unique<turkey::SlamSystem>(config_);
+    depth_ok_.reset();
     RCLCPP_INFO(get_logger(), "SLAM started%s%s",
                 config_.mapping.map_path.empty() ? "" : " in map ",
                 config_.mapping.map_path.c_str());
@@ -1166,6 +1266,10 @@ class TurkeyNode : public rclcpp::Node {
         }
         return list(v);
       };
+      int depth_camera = 0, depth_stereo = 0;
+      if (slam_ && slam_->loopCloser()) {
+        slam_->loopCloser()->depthSourceCounts(&depth_camera, &depth_stereo);
+      }
       std::ofstream(dir / "node_stats.json")
           << "{\n  \"frames\": " << frame_ms_.size()
           << ",\n  \"frames_received\": " << frames_received_
@@ -1174,7 +1278,10 @@ class TurkeyNode : public rclcpp::Node {
           << ",\n  \"map_keyframes\": " << keyframes_ - (slam_ ? slam_->skippedKeyframes() : 0)
           << ",\n  \"stale_frames\": " << stale_frames << ",\n  \"stale_imu\": " << stale_imu
           << ",\n  \"max_input_publishers\": " << publishers
-          << ",\n  \"laser_frames_skipped\": " << laser_skipped_
+          << ",\n  \"laser_frames_skipped\": " << laser_skipped_ << ",\n  \"depth_source\": \""
+          << config_.mapping.depth_source << "\",\n  \"dense_depth_from_camera\": " << depth_camera
+          << ",\n  \"dense_depth_from_stereo\": " << depth_stereo
+          << ",\n  \"depth_images_received\": " << depth_received_
           << ",\n  \"frame_ms_median\": " << pct(0.5) << ",\n  \"frame_ms_p95\": " << pct(0.95)
           << ",\n  \"timing_ms\": " << writeTimings(dir) << ",\n  \"camera\": {\"model\": \""
           << cam.model << "\", \"width\": " << cam.width << ", \"height\": " << cam.height
@@ -1345,7 +1452,18 @@ class TurkeyNode : public rclcpp::Node {
       message_filters::Synchronizer<message_filters::sync_policies::ApproximateTime<Image, Image>>>
       sync_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
-  rclcpp::Subscription<Image>::SharedPtr mask_sub_;
+  rclcpp::Subscription<Image>::SharedPtr mask_sub_, depth_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr depth_info_sub_;
+  std::string depth_topic_, depth_info_topic_;
+  // Hardware depth (guarded by queue_mutex_): before its frame arrived / after it was processed.
+  std::map<int64_t, cv::Mat> depths_;
+  std::deque<std::pair<int64_t, cv::Mat>> late_depths_;
+  int64_t last_processed_ns_ = 0;
+  std::deque<int64_t> processed_ns_;  ///< stamps of the last frames processed (late depth)
+  static constexpr int64_t kDepthMatchNs = 5'000'000;  ///< depth ↔ IR stamp tolerance
+  sensor_msgs::msg::CameraInfo::ConstSharedPtr depth_info_;
+  std::optional<bool> depth_ok_;  ///< depthUsable() verdict for the current system
+  int depth_received_ = 0;
   rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr left_info_sub_, right_info_sub_;
 #ifdef TURKEY_WITH_ORBBEC
   rclcpp::Subscription<orbbec_camera_msgs::msg::Metadata>::SharedPtr metadata_sub_;

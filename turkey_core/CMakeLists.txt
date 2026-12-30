@@ -61,6 +61,7 @@ add_library(turkey_core
   src/keyframe_covariance.cpp
   src/keyframe_map.cpp
   src/map_filter.cpp
+  src/depth_image.cpp
   src/loop_closer.cpp
   src/odometry.cpp
   src/persistence_filter.cpp
@@ -150,6 +151,7 @@ if(TURKEY_BUILD_TESTS)
     test_loop_closure
     test_odometry
     test_map_filter
+    test_depth_image
     test_persistence
     test_stereo_rig
     test_vio_estimator

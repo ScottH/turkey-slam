@@ -27,6 +27,7 @@
 #include <stdexcept>
 
 #include "turkey/common/logging.hpp"
+#include "turkey/sensors/depth_image.hpp"
 
 namespace turkey {
 namespace {
@@ -87,6 +88,27 @@ LoopCloser::~LoopCloser() {
 // ------------------------------------------------------------------------------------------------
 // Threading
 // ------------------------------------------------------------------------------------------------
+
+void LoopCloser::attachDepth(int id, const cv::Mat& depth) {
+  if (depth.empty() || mapping_.depth_source != "camera") return;
+  std::lock_guard<std::mutex> lock(attached_depth_mutex_);
+  attached_depth_[id] = depth;
+  while (attached_depth_.size() > 64) attached_depth_.erase(attached_depth_.begin());
+}
+
+cv::Mat LoopCloser::denseDisparity(int id, const cv::Mat& left, const cv::Mat& right,
+                                   cv::Mat depth) {
+  if (depth.empty() && mapping_.depth_source == "camera") {
+    std::lock_guard<std::mutex> lock(attached_depth_mutex_);
+    if (const auto it = attached_depth_.find(id); it != attached_depth_.end()) depth = it->second;
+  }
+  if (!depth.empty() && mapping_.depth_source == "camera") {
+    ++depth_from_camera_;
+    return disparityFromDepth(depth, rig_->focalLength(), rig_->baseline());
+  }
+  ++depth_from_stereo_;
+  return observer_->disparity(left, right);
+}
 
 void LoopCloser::addKeyframe(KeyframeInput keyframe) {
   if (config_.synchronous) {
@@ -163,7 +185,7 @@ void LoopCloser::voxelLoop() {
       integrateScan(job->id, job->t, [&]() {
         if (!computed) {
           const auto d0 = Clock::now();
-          disparity = observer_->disparity(job->left, job->right);
+          disparity = denseDisparity(job->id, job->left, job->right, job->depth);
           timing.disparity = std::chrono::duration<double, std::milli>(Clock::now() - d0).count();
           computed = true;
         }
@@ -844,7 +866,7 @@ void LoopCloser::process(KeyframeInput kf) {
   const std::function<cv::Mat()> lazy = [&]() {
     if (!computed) {
       const auto t0 = Clock::now();
-      disparity = observer_->disparity(kf.left, kf.right);
+      disparity = denseDisparity(id, kf.left, kf.right, kf.depth);
       timing.disparity = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
       computed = true;
     }
@@ -858,7 +880,7 @@ void LoopCloser::process(KeyframeInput kf) {
     if (scan_due) {
       {
         std::lock_guard<std::mutex> lock(voxel_queue_mutex_);
-        voxel_queue_.push_back({id, kf.t, kf.left, kf.right});
+        voxel_queue_.push_back({id, kf.t, kf.left, kf.right, kf.depth});
       }
       voxel_cv_.notify_one();
     }

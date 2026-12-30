@@ -50,6 +50,7 @@ Laptop, office2 live unless noted. "Worker" is a frame's whole turn on the worke
 | 11 | #36 | a running voxel rebuild restarts when newer loop corrections make it stale | all | office: no second full rebuild after the walk; run 343 → 337 s | identical voxels (unit tests) |
 | 12 | #36 | prune every 50 scans, no inner-node refresh while mapping, tree size cached | all | office: integration 169 → 91 s (maintenance 38 → 12 s), map publish 821 → 104 ms; run 337 → 316 s; deterministic replay 429 → 392 s | identical map (inner nodes refreshed before saving) |
 | 13 | #36 | localization-only mode (`mapping.localization_only`) | option | EuRoC / TUM-VI query sessions: loop closer −34 %, wall time −23 % | pose error as in mapping mode on all 13 pairs |
+| 14 | — | the camera's hardware depth instead of SGBM for the voxel map and persistence (`mapping.depth_source: camera`) | Gemini config | big office loop live: dense-depth stage 26.9 → 0.9 s, voxel thread 87 → 74 s, loop-closer work 107 → 90 s, final rebuild 44 → 36 s | trajectory identical (office2, deterministic); occupancy grid: 87–89 % of occupied cells within one cell of the other's |
 
 ### 0. The first profile (PR #27)
 
@@ -419,6 +420,48 @@ Both keep up with the walk. The two modes' map-frame trajectories differ by 2.1 
 replay, not of the mode: loading the map takes ~13 s, and the frames played meanwhile are
 dropped (410 in both runs), so these runs start 13 s into the bag.
 
+### 14. Hardware depth instead of stereo matching
+
+The Gemini 335Lg computes depth on the camera (848×480, 30 Hz, registered to the left IR image:
+same intrinsics, same stamps). Turkey's map needs dense depth for each voxel scan and each
+persistence check, and computed it itself with OpenCV SGBM on the rectified IR pair, 60–130 ms
+per keyframe on the laptop. With `mapping.depth_source: camera` it converts the camera's depth
+to disparity instead (d = f·b / z, `sensors/depth_image.hpp`), about 2 ms.
+
+It is valid only when Turkey's rectified left image *is* the depth camera's image. The node checks
+that once (`depthMatchesRectifiedLeft`: corners and centre of the depth image mapped through both
+calibrations agree within 0.5 px) and falls back to SGBM with a warning otherwise. That is the
+case with `calibration:=camera_info` (the Gemini launch default); `gemini_335lg.yaml`'s nominal
+intrinsics fail the check.
+
+**What it took to get the depth to the keyframe.** The first live run used it for only 169 of
+419 keyframes. Three causes:
+
+* the driver publishes depth a few ms *after* the IR pair, so live the frame was often already
+  processed; such late depth is now attached to its keyframe in the loop closer
+  (`LoopCloser::attachDepth`), which needs it later on its own thread anyway;
+* in half the frames the depth stamp differs from the IR stamp by ~1 µs (up to 0.19 ms on
+  office2), so an exact stamp match failed: depth is now matched to the nearest frame within 5 ms;
+* replays: the depth now travels with its queued frame, and a deterministic replay waits for it
+  (≤ 200 ms) like for the other inputs, so a keyframe never maps from stereo because of timing.
+
+Big office loop, live-paced, Foxglove on, laptop (`calibration:=camera_info`; both runs on an
+otherwise idle machine, load ≈ 6):
+
+| | run | dropped frames | frame median / p95 | dense depth (camera / SGBM) | disparity | voxel integration | loop-closer work | final rebuild | loops |
+|---|---|---|---|---|---|---|---|---|---|
+| SGBM | 313 s | 74 | 17.7 / 61.6 ms | 0 / 406 | 26.9 s | 87.2 s | 107.1 s | 308 scans, 44.1 s | 30 |
+| **hardware depth** | 310 s | 70 | 16.0 / 56.5 ms | **419 / 2** | **0.9 s** | **73.9 s** | **89.7 s** | 310 scans, 35.7 s | 34 |
+
+Office2 deterministic: the trajectory is identical (0.000 m over 2059 poses: depth only feeds the
+map), the same 2 loops, disparity 2.7 → 0.1 s, integration 7.5 → 6.8 s. The occupancy grids
+agree: 89 % of the hardware-depth grid's occupied cells lie within one 5 cm cell of an occupied
+cell of the SGBM grid, 87 % the other way round (1756 vs 1835 occupied cells).
+
+The saving is smaller than the stage's share suggests because integration, not disparity, is now
+the voxel thread's cost; the run itself is set by the walk (279 s) plus the final rebuild. That
+rebuild is the next lever (Open levers).
+
 ## What did not help
 
 * **Isolated benchmarks overstate in-node gains.** The strip detector was 2× faster in a
@@ -441,8 +484,13 @@ dropped (410 in both runs), so these runs start 13 s into the bag.
 * **Localization-only mode** (ROADMAP M6). In a saved map, the loop closer's per-keyframe work
   (description, voxels, persistence, ~150 ms on the laptop) is spent extending the map. With the
   map frozen, only relocalization and map-relative matches remain.
-* **GPU** (gpubox, Jetson): stereo disparity (VPI / CUDA SGBM), ORB on CUDA, nvblox for the voxel
-  map. These are the loop closer's biggest stages.
+* **GPU** (gpubox, Jetson): stereo disparity (VPI / CUDA SGBM; not needed with the Gemini's own
+  depth, #14), ORB on CUDA, nvblox for the voxel map. These are the loop closer's biggest
+  stages.
+* **The final voxel rebuild in parallel.** A walk that ends where it started gets its last loop
+  corrections in its final seconds, so every scan is re-integrated once more after the walk
+  (310 scans, 36–44 s live, single-threaded OctoMap updates). Rebuilding by octree octant
+  (separate trees, transplanted at the swap) would cut that tail to a few seconds.
 * **A rare non-determinism under load.** In one of 36 regression runs on gpubox (8 runs in
   parallel), the sequential code produced a trajectory that differed from two reruns of the same
   code and from `main`. Those three agreed byte for byte. Suspect: GTSAM's threaded (TBB)

@@ -65,6 +65,10 @@ loop_closure:
   local_search_radius_m: 5.0
 
 mapping:
+  # The camera computes stereo depth on the device: use it for persistence and voxels instead of
+  # matching the IR pair again on the host (docs/performance.md §14). Needs calibration from
+  # camera_info (the launch default); otherwise the node falls back to stereo matching and says so.
+  depth_source: camera
   # Voxel scans by motion (docs/performance.md §7): integrate once moved 1 m or turned 20°
   # (still at most every 0.5 s, and at least every 2 s so a still camera keeps watching for
   # changes). Scans overlap heavily at 5 m range: EuRoC V1_02 vs its laser scan 38 % fewer scans,
