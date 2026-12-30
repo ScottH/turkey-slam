@@ -85,6 +85,27 @@ RPE$_{\text{trans}}/\Delta$.
 nearest timestamps within a tolerance (e.g. 10 ms), or interpolate ground truth. Check for clock
 offsets: a 20 ms offset at 1 m/s is 2 cm of fake error.
 
+### 3.1 Which trajectory?
+
+One SLAM run produces three trajectories, and their errors differ by a factor of two or more:
+
+| Trajectory | What it is | Who needs it |
+|---|---|---|
+| **odometry** | the live pose, no loop closure: smooth, drifts | control, obstacle avoidance (`odom → base_link`) |
+| **online** | the live pose with the loop corrections known *at that moment*: jumps at a loop, and everything before the jump keeps its old error | navigation in the map (`map → base_link`) |
+| **final** | every pose after the last optimization: later loops have corrected earlier poses | map building, surveying |
+
+A robot never has the final trajectory while it drives, because it uses measurements from the
+future. Many papers report it, often without saying so: ORB-SLAM3's dataset programs save only that
+one. **Compare like with like**: Turkey's comparison with other systems
+(`tools/compare_systems.py`) puts the three in separate tables.
+
+A live trajectory must also stay in **one world frame** to be aligned at all. ORB-SLAM3 redefines
+its world when the IMU initializes and when it starts or resets a map, so only the longest stretch in one
+frame is scored, and the rest lowers its coverage. Later optimizations can also move its whole
+world, map and camera together, by metres. That is a change of coordinates, not a localization
+error, so its live poses are taken relative to the map's first keyframe, which moves along.
+
 ---
 
 ## 4. Datasets used by Turkey

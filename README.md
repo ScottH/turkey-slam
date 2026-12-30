@@ -8,7 +8,8 @@ built for the Orbbec Gemini 335L / 335Lg and written as teaching code.**
 > 🚧 **Status: M0–M8 merged; M9 (ROS 2 node for Nav2) in review — maps that learn what has gone, a
 > voxel map that reports changes, relocalizes in a saved map within 1–3 s at 2–4 cm cross-session error; mean ATE over TUM-VI + EuRoC:
 > 7.7 cm odometry → 2.3 cm SLAM, no resets, and robust to a large object crossing the view
-> ([benchmarks](docs/benchmarks.md)).** The SLAM
+> ([benchmarks](docs/benchmarks.md), including a
+> [comparison with RTAB-Map and ORB-SLAM3](docs/benchmarks.md#m14-turkey-vs-rtab-map-and-orb-slam3-added-2026-12-30)).** The SLAM
 > algorithms are being built milestone
 > by milestone. Progress is tracked as a checklist in [docs/ROADMAP.md](docs/ROADMAP.md); the
 > design rationale is in [docs/DEV_PLAN.md](docs/DEV_PLAN.md). The data-capture tool already

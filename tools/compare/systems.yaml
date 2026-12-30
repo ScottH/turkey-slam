@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Systems compared by tools/compare/run.sh (roadmap M14). Sequences come from tools/benchmarks.yaml.
+#
+#   service    compose service that runs it (`shell` = Turkey's own dev image, compose.yaml;
+#              others: docker/compare/compose.yaml)
+#   command    placeholders: {seq} prepared sequence, {config} the group's config, {raw} output dir
+#   config     per dataset group
+#   outputs    where the three trajectories come from (docs/theory/11_evaluation.md §3.1):
+#                odometry  live pose, no loop closure
+#                online    live pose, loops included
+#                final     trajectory after the last optimization
+#              `*.csv` files are live logs with map id and state (see live_segment() in
+#              tools/compare_systems.py); `*.tum` files are used as they are
+#   final_poses  frames | keyframes: what `final` contains (decides how coverage is computed)
+#   starts     only these start frames (default: all requested)
+#   paced      true: the runner feeds frames in real time; false: as fast as it can, every frame
+#   published  the paper's SE(3) ATE [m] of `final`, for the sanity gate
+
+systems:
+  turkey:
+    label: Turkey
+    licence: Apache-2.0
+    service: shell
+    command: "/ws/install/turkey_core/lib/turkey_core/run_vio {seq} {config} {raw}"
+    config:
+      EuRoC: turkey_core/config/euroc.yaml
+      TUM-VI: turkey_core/config/tumvi_512.yaml
+    set: {mapping.voxel_enable: false}   # cost without dense mapping, like the others
+    outputs: {odometry: estimate.tum, online: estimate_map.tum, final: keyframes_map.tum}
+    final_poses: keyframes
+    paced: false
+
+  turkey_dense:
+    label: Turkey + voxel map
+    starts: [0]                          # for the cost table; the trajectory is the same
+    licence: Apache-2.0
+    service: shell
+    command: "/ws/install/turkey_core/lib/turkey_core/run_vio {seq} {config} {raw}"
+    config:
+      EuRoC: turkey_core/config/euroc.yaml
+      TUM-VI: turkey_core/config/tumvi_512.yaml
+    outputs: {odometry: estimate.tum, online: estimate_map.tum, final: keyframes_map.tum}
+    final_poses: keyframes
+    paced: false
+
+  rtabmap:
+    label: RTAB-Map (stereo + gravity)
+    licence: BSD-3-Clause
+    service: rtabmap
+    version: "apt ros-jazzy-rtabmap (exact version in versions.txt)"
+    command: "/opt/runner/rtabmap_runner {seq} {config} {raw}"
+    config:       # calibration only; RTAB-Map's own parameters are in the runner
+      EuRoC: turkey_core/config/euroc.yaml
+      TUM-VI: turkey_core/config/tumvi_512.yaml
+    outputs: {odometry: odometry.tum, online: online.tum, final: final.tum}
+    final_poses: keyframes
+    paced: false
+
+  orbslam3:
+    label: ORB-SLAM3 (stereo-inertial)
+    licence: GPL-3.0
+    service: orbslam3
+    version: 4452a3c4ab75b1cde34e5505a36ec3f9edcdc4c4
+    command: "/opt/runner/run.sh {config} {seq} {raw}"
+    config: {EuRoC: euroc, TUM-VI: tumvi}
+    outputs: {online: live.csv, final: final.tum}
+    final_poses: frames
+    paced: true
+    published:    # [Campos21] Tables II and IV; medians of 10 (EuRoC) and 3 (TUM-VI) runs
+      euroc_MH_01_easy: 0.036
+      euroc_MH_02_easy: 0.033
+      euroc_MH_03_medium: 0.035
+      euroc_MH_04_difficult: 0.051
+      euroc_MH_05_difficult: 0.082
+      euroc_V1_02_medium: 0.014
+      tumvi_room1: 0.008
+      tumvi_room2: 0.012
+      tumvi_room3: 0.011
+      tumvi_room4: 0.008
+      tumvi_room5: 0.010
+      tumvi_room6: 0.006
+
+  orbslam3_odometry:
+    label: ORB-SLAM3, loop closing off
+    licence: GPL-3.0
+    service: orbslam3
+    version: 4452a3c4ab75b1cde34e5505a36ec3f9edcdc4c4
+    command: "/opt/runner/run.sh {config} {seq} {raw} --no-loops"
+    config: {EuRoC: euroc, TUM-VI: tumvi}
+    outputs: {odometry: live.csv}
+    final_poses: frames
+    paced: true
