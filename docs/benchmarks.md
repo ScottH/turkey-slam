@@ -207,6 +207,7 @@ Its final errors against [its paper](https://arxiv.org/abs/2007.11898) (*late*: 
 RTAB-Map's own dataset tool gives 0.042 m on MH_01, our runner 0.036 m on the same data. Two
 adaptations: its fisheye rectification gives blank images on TUM-VI, so the runner rectifies those
 itself; and the runner also corrects the small rotation that rectification adds to the camera pose.
+
 ## M12: height band, cost per band height (added 2026-12-30)
 
 `tools/band_report.py --heights 1.83 1.2 0.6` on the 12 benchmark sequences (one start each),
