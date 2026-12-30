@@ -290,12 +290,14 @@ def select_frames(poses, every_m, every_deg, max_rate_deg_s):
 
 # --- Foxglove ------------------------------------------------------------------------------------
 
-def write_mcap(path, mesh, cloud, frame='map', max_triangles=600_000, cloud_voxel=0.03):
+def write_mcap(path, mesh, cloud, stamp_ns, frame='map', max_triangles=600_000,
+               cloud_voxel=0.03):
     """A ROS 2 MCAP that Foxglove opens directly (3D panel): /map/color_cloud
     (sensor_msgs/PointCloud2, x y z rgb) and /map/color_mesh (visualization_msgs/Marker,
     TRIANGLE_LIST with per-vertex colours). Both thinned (mesh decimated to max_triangles, cloud
     to one point per cloud_voxel) so the file stays small enough for Foxglove to load quickly;
-    the full resolution is in the PLY files."""
+    the full resolution is in the PLY files. Stamped stamp_ns (the run's last frame); the cloud
+    is repeated 1 s later so that the recording has a length."""
     import rosbag2_py
     from geometry_msgs.msg import Point
     from rclpy.serialization import serialize_message
@@ -326,7 +328,9 @@ def write_mcap(path, mesh, cloud, frame='map', max_triangles=600_000, cloud_voxe
                  for i, n in enumerate(('x', 'y', 'z', 'rgb'))]
     pc.point_step, pc.row_step, pc.is_dense = 16, 16 * len(data), True
     pc.data = data.tobytes()
-    writer.write('/map/color_cloud', serialize_message(pc), 0)
+    for ns in (stamp_ns, stamp_ns + 1_000_000_000):
+        pc.header.stamp.sec, pc.header.stamp.nanosec = divmod(ns, 1_000_000_000)
+        writer.write('/map/color_cloud', serialize_message(pc), ns)
     # Mesh as one triangle-list marker.
     if len(mesh.triangles) > max_triangles:
         mesh = mesh.simplify_quadric_decimation(max_triangles)
@@ -335,13 +339,14 @@ def write_mcap(path, mesh, cloud, frame='map', max_triangles=600_000, cloud_voxe
     tri = np.asarray(mesh.triangles).reshape(-1)
     m = Marker()
     m.header.frame_id = frame
+    m.header.stamp.sec, m.header.stamp.nanosec = divmod(stamp_ns, 1_000_000_000)
     m.ns, m.id, m.type, m.action = 'color_mesh', 0, Marker.TRIANGLE_LIST, Marker.ADD
     m.pose.orientation.w = 1.0
     m.scale.x = m.scale.y = m.scale.z = 1.0
     m.color.a = 1.0
     m.points = [Point(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in v[tri]]
     m.colors = [ColorRGBA(r=float(q[0]), g=float(q[1]), b=float(q[2]), a=1.0) for q in c[tri]]
-    writer.write('/map/color_mesh', serialize_message(m), 0)
+    writer.write('/map/color_mesh', serialize_message(m), stamp_ns)
     del writer
     return True
 
@@ -505,7 +510,7 @@ def main():
     cloud.colors = mesh.vertex_colors
     o3d.io.write_triangle_mesh(str(out / 'color_mesh.ply'), mesh)
     o3d.io.write_point_cloud(str(out / 'color_cloud.ply'), cloud)
-    has_mcap = write_mcap(out / 'color_map_mcap', mesh, cloud)
+    has_mcap = write_mcap(out / 'color_map_mcap', mesh, cloud, times[-1])
     stats = {'frames_with_pose': len(poses), 'frames_fused': fused, 'voxel_m': a.voxel,
              'max_depth_m': a.max_depth, 'edge_jump': a.edge_jump,
              'fragment_triangles_dropped': n_dropped, 'mesh_vertices': len(mesh.vertices),

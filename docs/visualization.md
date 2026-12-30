@@ -71,6 +71,10 @@ It writes to `<output_dir>/color_map/`:
 | `color_map_mcap/*.mcap` | Foxglove (**Open local file**, import **`tools/foxglove/turkey_color_map_layout.json`**): `/map/color_mesh` (triangle-list marker, decimated to 600 k triangles) and `/map/color_cloud` (PointCloud2, 3 cm) in frame `map` |
 | `color_map.json` | frame and mesh counts, timing |
 
+**Empty 3D view in Foxglove?** Its 3D panel hides new topics until they are switched on. Import
+the layout above, or in the panel's settings set the display frame to `map` and click the eye
+icon next to `/map/color_mesh` (or `/map/color_cloud`) under Topics.
+
 Colour comes from the left IR image (grey) by default, which every recording has. With a colour
 stream (capture `record_color:=true`, [capture guide](hardware/capture_guide.md)) add `--color`:
 each depth pixel takes the colour camera's pixel that sees it, with the colour camera's own
