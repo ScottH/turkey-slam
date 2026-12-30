@@ -211,9 +211,10 @@ visualization_msgs::msg::MarkerArray zoneMarkers(const builtin_interfaces::msg::
   return out;
 }
 
-visualization_msgs::msg::MarkerArray poseGraphMarkers(
-    const builtin_interfaces::msg::Time& stamp, const std::string& frame,
-    const std::map<int, gtsam::Point3>& keyframes, const std::vector<turkey::LoopEvent>& loops) {
+visualization_msgs::msg::MarkerArray poseGraphMarkers(const builtin_interfaces::msg::Time& stamp,
+                                                      const std::string& frame,
+                                                      const std::map<int, gtsam::Point3>& keyframes,
+                                                      const std::vector<turkey::LoopEvent>& loops) {
   auto point = [](const gtsam::Point3& p) {
     geometry_msgs::msg::Point q;
     q.x = p.x();
