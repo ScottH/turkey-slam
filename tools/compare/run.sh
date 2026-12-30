@@ -5,14 +5,14 @@
 #
 #   export TURKEY_DATA_DIR=~/code/turkey_slam/data
 #   docker compose run --rm build
-#   tools/compare/run.sh NAME [--systems turkey rtabmap ...] [--sequences ...] [--starts 0 2 4 6 8]
+#   tools/compare/run.sh NAME [--systems turkey rtabmap ...] [--sequences ...] [--starts 0 2 4 6 8] [--maps]
 #
 # Results: $TURKEY_DATA_DIR/results/compare/NAME/report.md. Runs go one at a time, on purpose: load
 # changes the accuracy of real-time systems. Finished runs are kept, so an interrupted comparison
 # continues where it stopped; use a new NAME after changing anything.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[ $# -ge 1 ] || { sed -n '5,12p' "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n '5,14p' "$0"; exit 2; }
 name=$1; shift
 export TURKEY_DATA_DIR=$(realpath "${TURKEY_DATA_DIR:-data}")
 export TURKEY_UID=${TURKEY_UID:-$(id -u)} TURKEY_GID=${TURKEY_GID:-$(id -g)}

@@ -14,6 +14,8 @@
 #              tools/compare_systems.py); `*.tum` files are used as they are
 #   final_poses  frames | keyframes: what `final` contains (decides how coverage is computed)
 #   starts     only these start frames (default: all requested)
+#   map        dense | sparse: `command` can also write its own map (map.ply) when given --map
+#              (`run.sh --maps`; not by default, because it costs time and memory)
 #   paced      true: the runner feeds frames in real time; false: as fast as it can, every frame
 #   published  the paper's SE(3) ATE [m] of `final`, for the sanity gate
 
@@ -55,6 +57,7 @@ systems:
       TUM-VI: turkey_core/config/tumvi_512.yaml
     outputs: {odometry: odometry.tum, online: online.tum, final: final.tum}
     final_poses: keyframes
+    map: dense
     paced: false
 
   orbslam3:
@@ -66,6 +69,7 @@ systems:
     config: {EuRoC: euroc, TUM-VI: tumvi}
     outputs: {online: live.csv, final: final.tum}
     final_poses: frames
+    map: sparse
     paced: true
     published:    # [Campos21] Tables II and IV; medians of 10 (EuRoC) and 3 (TUM-VI) runs
       euroc_MH_01_easy: 0.036

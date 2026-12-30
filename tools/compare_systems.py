@@ -107,6 +107,8 @@ def plan(args):
                 run = args.out / 'runs' / name / seq['name'] / f's{start}'
                 command = system['command'].format(
                     seq=prepared, config=config_for(system, group, args.out), raw=run / 'raw')
+                if args.maps and 'map' in system:
+                    command += ' --map'
                 runs.append({'system': name, 'sequence': seq['name'], 'group': seq['group'],
                              'start': start, 'frames': frames, 'prepared': str(prepared),
                              'run': str(run), 'service': system['service'], 'command': command})
@@ -396,6 +398,8 @@ def main() -> int:
     parser.add_argument('--systems', nargs='*')
     parser.add_argument('--sequences', nargs='*')
     parser.add_argument('--starts', nargs='*', type=int, default=[0, 2, 4, 6, 8])
+    parser.add_argument('--maps', action='store_true',
+                        help='also write each map, for tools/compare/reconstruct.py')
     args = parser.parse_args()
     return plan(args) if args.stage == 'plan' else report(args)
 

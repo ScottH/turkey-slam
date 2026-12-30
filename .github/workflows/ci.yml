@@ -98,6 +98,7 @@ jobs:
       - name: Comparison harness tests
         run: |
           docker compose run --rm -T shell /ws/src/turkey_slam/tools/compare/test_compare.py
+          docker compose run --rm -T shell /ws/src/turkey_slam/tools/compare/test_reconstruct.py
 
       - name: Upload regression report
         if: always()

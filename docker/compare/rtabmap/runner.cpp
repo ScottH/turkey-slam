@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Offline runner for RTAB-Map on an ASL dataset:
-//     rtabmap_runner <sequence> <turkey config.yaml> <output_dir>
+//     rtabmap_runner <sequence> <turkey config.yaml> <output_dir> [--map]
 //
 // Same processing as RTAB-Map's own tools/EurocDataset (IMU orientation filter → stereo odometry →
 // graph SLAM, one thread, every frame), with the parameters its usage text gives for EuRoC. What
@@ -9,6 +9,7 @@
 //   * the live poses, not only the final graph: odometry.tum, online.tum, final.tum;
 //   * calibration from Turkey's config, so both use the same numbers, and fisheye lenses (TUM-VI);
 //   * frames taken from the CSV files, so left and right images always belong together.
+//   * --map: its dense cloud, map.ply, in the frame of final.tum (tools/compare/reconstruct.py).
 // All poses are written in the IMU frame. RTAB-Map uses the IMU only for its gravity direction.
 
 #include <rtabmap/core/IMUFilter.h>
@@ -18,6 +19,9 @@
 #include <rtabmap/core/OdometryInfo.h>
 #include <rtabmap/core/Rtabmap.h>
 #include <rtabmap/core/StereoCameraModel.h>
+#include <rtabmap/core/util3d.h>
+#include <rtabmap/core/util3d_filtering.h>
+#include <rtabmap/core/util3d_transforms.h>
 #include <rtabmap/utilite/UFile.h>
 #include <rtabmap/utilite/ULogger.h>
 #include <yaml-cpp/yaml.h>
@@ -97,7 +101,35 @@ double msSince(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
-int run(const std::string& seq, const std::string& config_file, const std::string& out) {
+// The cloud RTAB-Map's own rtabmap-export makes, with its defaults: every map node's stereo depth,
+// each 4th pixel, up to 4 m, at the optimized poses, thinned to 1 cm.
+void writeMap(const std::string& file, const Rtabmap& slam) {
+  std::map<int, Transform> poses;
+  std::multimap<int, Link> links;
+  std::map<int, Signature> nodes;
+  slam.getGraph(poses, links, true, true, &nodes, true);
+  pcl::PointCloud<pcl::PointXYZRGB>::Ptr all(new pcl::PointCloud<pcl::PointXYZRGB>);
+  for (const auto& [id, pose] : poses) {
+    const auto node = nodes.find(id);
+    if (node == nodes.end()) continue;
+    SensorData data = node->second.sensorData();
+    data.uncompressData();
+    std::vector<int> valid;
+    const auto cloud = util3d::cloudRGBFromSensorData(data, 4, 4.0f, 0.0f, &valid);
+    if (cloud->empty()) continue;
+    pcl::PointCloud<pcl::PointXYZRGB>::Ptr finite(new pcl::PointCloud<pcl::PointXYZRGB>);
+    for (const int i : valid) finite->push_back(cloud->at(static_cast<std::size_t>(i)));
+    if (!finite->empty()) *all += *util3d::transformPointCloud(finite, pose);
+  }
+  if (!all->empty()) all = util3d::voxelize(all, 0.01f);
+  std::ofstream ply(file);
+  ply << "ply\nformat ascii 1.0\nelement vertex " << all->size()
+      << "\nproperty float x\nproperty float y\nproperty float z\nend_header\n";
+  for (const auto& p : *all) ply << p.x << ' ' << p.y << ' ' << p.z << '\n';
+}
+
+int run(const std::string& seq, const std::string& config_file, const std::string& out,
+        bool with_map) {
   ULogger::setType(ULogger::kTypeConsole);
   // RUNNER_DEBUG=1: RTAB-Map's warnings, and the first rectified pair as images.
   const bool debug = std::getenv("RUNNER_DEBUG") != nullptr;
@@ -244,6 +276,7 @@ int run(const std::string& seq, const std::string& config_file, const std::strin
   }
   std::ofstream(out + "/stats.json") << "{\"loops\": " << loops << ", \"nodes\": " << poses.size()
                                      << "}\n";
+  if (with_map) writeMap(out + "/map.ply", slam);
   slam.close(false);
   UFile::erase(database);
   return 0;
@@ -252,12 +285,13 @@ int run(const std::string& seq, const std::string& config_file, const std::strin
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4) {
-    std::cerr << "usage: rtabmap_runner <sequence> <turkey config.yaml> <output_dir>\n";
+  const bool with_map = argc == 5 && std::string(argv[4]) == "--map";
+  if (argc != 4 && !with_map) {
+    std::cerr << "usage: rtabmap_runner <sequence> <turkey config.yaml> <output_dir> [--map]\n";
     return 2;
   }
   try {
-    return run(argv[1], argv[2], argv[3]);
+    return run(argv[1], argv[2], argv[3], with_map);
   } catch (const std::exception& e) {
     std::cerr << "rtabmap_runner: " << e.what() << '\n';
     return 1;

@@ -139,14 +139,26 @@ int run(char** argv) {
                   p.y(), p.z(), q.x(), q.y(), q.z(), q.w());
     tum << line;
   }
+  if (std::string(argv[6]) == "1" && largest && largest->KeyFramesInMap() > 0) {
+    // The landmarks, in the frame of final.tum: the world, with its origin at the first keyframe.
+    const Eigen::Vector3f origin = largest->GetOriginKF()->GetImuPose().translation();
+    std::vector<Eigen::Vector3f> points;
+    for (auto* p : largest->GetAllMapPoints()) {
+      if (p && !p->isBad()) points.push_back(p->GetWorldPos() - origin);
+    }
+    std::ofstream ply(out + "/map.ply");
+    ply << "ply\nformat ascii 1.0\nelement vertex " << points.size()
+        << "\nproperty float x\nproperty float y\nproperty float z\nend_header\n";
+    for (const auto& p : points) ply << p.x() << ' ' << p.y() << ' ' << p.z() << '\n';
+  }
   return 0;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 6) {
-    std::cerr << "usage: turkey_runner <vocabulary> <settings> <sequence> <output_dir> <clahe>\n";
+  if (argc != 7) {
+    std::cerr << "usage: turkey_runner <vocabulary> <settings> <sequence> <output_dir> <clahe> <map>\n";
     return 2;
   }
   try {
