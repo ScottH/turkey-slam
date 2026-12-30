@@ -5,7 +5,8 @@ What this launches
 ------------------
 1. The Orbbec driver (``orbbec_camera/gemini_330_series.launch.py``) configured for visual-inertial
    SLAM: both IR cameras at the same resolution, hardware-synchronized IMU (gyro + accel fused
-   into one ``sensor_msgs/Imu`` topic), optional depth, colour off by default.
+   into one ``sensor_msgs/Imu`` topic), optional depth, colour off by default
+   (``record_color:=true``: for coloured 3-D maps, tools/build_color_map.py).
 2. ``ros2 bag record`` writing MCAP with zstd compression, recording only what SLAM needs.
 3. ``turkey_capture_monitor``, which prints stream health every few seconds and writes a summary
    YAML next to the bag.
@@ -14,6 +15,7 @@ Typical use (from the repository root, on the host)::
 
     docker compose run --rm capture session:=office scenario:=loop
     docker compose run --rm capture session:=office scenario:=after_change notes:="moved 2 shelves"
+    docker compose run --rm capture session:=office scenario:=loop record_color:=true
     docker compose run --rm capture --help          # list all arguments
 
 Dark IR images in normal indoor light: raise the auto-exposure target, e.g.
@@ -69,7 +71,19 @@ ARGUMENTS = [
     ('imu_rate', '200hz', 'IMU rate for both gyro and accel: 50hz, 100hz, 200hz, 500hz, 1khz.'),
     ('laser_mode', 'off', 'IR projector: off | on | interleave (see module docstring).'),
     ('record_depth', 'true', 'Also record the on-board stereo depth stream.'),
-    ('record_color', 'false', 'Also record the colour camera (large; not used by Turkey yet).'),
+    ('record_color', 'false',
+     'Also record the colour camera (image, camera_info, extrinsics via /tf_static), for coloured '
+     '3-D maps (tools/build_color_map.py). SLAM itself runs on IR. Large: ~10 MB/s at the '
+     'defaults below after compression.'),
+    ('color_resolution', '848x480',
+     'Colour resolution (e.g. 640x480, 848x480, 1280x720, 1280x800; the driver logs what the '
+     'sensor supports).'),
+    ('color_fps', '15',
+     'Colour frame rate. 15 Hz is plenty to colour a map (frames are fused ~every 10 cm) and '
+     'halves the disk rate of 30 Hz.'),
+    ('color_format', 'RGB',
+     'Colour pixel format from the camera. RGB: decoded on the device, published as rgb8 (more '
+     'USB bandwidth); MJPG: compressed over USB, decoded by the driver (more host CPU).'),
     ('ir_format', 'Y8', 'IR pixel format (Y8 is 8-bit mono; ANY lets the driver choose).'),
     ('camera_name', 'camera', 'Topic/frame prefix used by the driver.'),
     ('serial_number', '', 'Pick a specific camera when several are connected.'),
@@ -87,6 +101,8 @@ def _driver_arguments(ctx) -> dict:
     if laser_mode not in ('off', 'on', 'interleave'):
         raise RuntimeError(f"laser_mode must be off|on|interleave, got '{laser_mode}'")
     record_depth = get('record_depth').lower() == 'true'
+    record_color = get('record_color').lower() == 'true'
+    cw, ch = get('color_resolution').lower().split('x')
     args = {
         'camera_name': get('camera_name'),
         # Stereo IR — the primary SLAM input. Both cameras must use identical settings.
@@ -101,7 +117,9 @@ def _driver_arguments(ctx) -> dict:
         'depth_width': width, 'depth_height': height, 'depth_fps': fps,
         'depth_registration': 'false',   # keep depth in the left-IR frame (no resampling)
         'enable_point_cloud': 'false',   # derived data; saves a lot of bandwidth
-        'enable_color': get('record_color'),
+        'enable_color': 'true' if record_color else 'false',
+        **({'color_width': cw, 'color_height': ch, 'color_fps': get('color_fps'),
+            'color_format': get('color_format')} if record_color else {}),
         # IMU: one fused topic (<camera>/gyro_accel/sample), same rate for both sensors.
         'enable_accel': 'true', 'enable_gyro': 'true', 'enable_sync_output_accel_gyro': 'true',
         'accel_rate': get('imu_rate'), 'gyro_rate': get('imu_rate'),
@@ -169,6 +187,8 @@ def _setup(ctx):
             'fps': fps,
             'imu_rate_hz': imu_hz,
             'record_depth': get('record_depth').lower() == 'true',
+            'record_color': get('record_color').lower() == 'true',
+            'color_fps': float(get('color_fps')),
             'laser_mode': get('laser_mode'),
             'static_start_s': float(get('static_start_s')),
             'summary_path': bag_path + '.capture.yaml',

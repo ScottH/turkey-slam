@@ -12,3 +12,5 @@ cd /ws
 colcon test --base-paths src/turkey_slam --event-handlers console_direct+ \
   --return-code-on-test-failure
 colcon test-result --verbose
+# Python tools with unit tests (no ROS package of their own).
+python3 -m pytest -q /ws/src/turkey_slam/tools/test_*.py

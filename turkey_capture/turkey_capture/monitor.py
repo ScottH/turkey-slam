@@ -4,7 +4,7 @@
 While a bag is being recorded this node watches the sensor streams and tells you, in plain
 language, whether the data is usable for SLAM:
 
-* stream rates (left/right IR, depth, IMU) versus what was requested,
+* stream rates (left/right IR, depth, colour, IMU) versus what was requested,
 * hardware stereo sync (left and right IR frames must carry identical timestamps),
 * timestamp gaps / reordering (dropped frames, USB bandwidth problems),
 * IMU sanity (gravity magnitude, gaps),
@@ -114,6 +114,8 @@ class CaptureMonitor(Node):
         self.fps = float(p('fps', 30.0).value)
         self.imu_hz = float(p('imu_rate_hz', 200.0).value)
         self.record_depth = bool(p('record_depth', True).value)
+        self.record_color = bool(p('record_color', False).value)
+        self.color_fps = float(p('color_fps', 15.0).value)
         self.laser_mode = p('laser_mode', 'off').value
         self.exposure = p('exposure', '').value   # e.g. 'auto (brightness 120, ...)'
         self.still_seconds = float(p('static_start_s', 3.0).value)
@@ -132,12 +134,17 @@ class CaptureMonitor(Node):
         self.left = StreamStats('left_ir', self.fps)
         self.right = StreamStats('right_ir', self.fps)
         self.depth = StreamStats('depth', self.fps if self.record_depth else 0.0)
+        self.color = StreamStats('color', self.color_fps if self.record_color else 0.0)
         self.imu = StreamStats('imu', self.imu_hz)
+        self.streams = (self.left, self.right, self.depth, self.color, self.imu)
 
         self.create_subscription(Image, f'/{c}/left_ir/image_raw', self.on_left, qos_profile_sensor_data)
         self.create_subscription(Image, f'/{c}/right_ir/image_raw', self.on_right, qos_profile_sensor_data)
         if self.record_depth:
             self.create_subscription(Image, f'/{c}/depth/image_raw', self.on_depth, qos_profile_sensor_data)
+        if self.record_color:
+            self.create_subscription(Image, f'/{c}/color/image_raw', self.on_color,
+                                     qos_profile_sensor_data)
         self.create_subscription(Imu, f'/{c}/gyro_accel/sample', self.on_imu, qos_profile_sensor_data)
         self.events = self.create_publisher(String, '/turkey_capture/events', 10)
 
@@ -182,6 +189,9 @@ class CaptureMonitor(Node):
 
     def on_depth(self, msg: Image) -> None:
         self.depth.add(stamp_to_sec(msg.header.stamp))
+
+    def on_color(self, msg: Image) -> None:
+        self.color.add(stamp_to_sec(msg.header.stamp))
 
     def on_imu(self, msg: Imu) -> None:
         self.imu.add(stamp_to_sec(msg.header.stamp))
@@ -233,7 +243,7 @@ class CaptureMonitor(Node):
 
     def collect_warnings(self) -> list[str]:
         w = []
-        for s in (self.left, self.right, self.depth, self.imu):
+        for s in self.streams:
             if s.expected_hz > 0 and s.count > 0 and not s.ok():
                 w.append(f'{s.name} rate {s.rate_hz():.1f} Hz < expected {s.expected_hz:.0f} Hz')
             if s.expected_hz > 0 and s.count == 0 and time.time() - self.start_wall > 5:
@@ -260,7 +270,7 @@ class CaptureMonitor(Node):
         rows = [
             f'{s.name:<8} {s.rate_hz():6.1f} Hz (want {s.expected_hz:4.0f})  '
             f'max gap {s.max_gap_s * 1e3:6.1f} ms  drops {s.gaps_over_threshold}'
-            for s in (self.left, self.right, self.depth, self.imu)
+            for s in self.streams
             if s.expected_hz > 0
         ]
         q = self.quality
@@ -288,7 +298,7 @@ class CaptureMonitor(Node):
             'recorded_at': time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime(self.start_wall)),
             'wall_duration_s': round(time.time() - self.start_wall, 1),
             'static_start_complete': self.static_done,
-            'streams': {s.name: s.summary() for s in (self.left, self.right, self.depth, self.imu)},
+            'streams': {s.name: s.summary() for s in self.streams if s.expected_hz > 0},
             'stereo': {'pairs': self.stereo_pairs, 'unmatched': self.stereo_unmatched},
             'warnings_seen': sorted(self.warnings),
         }

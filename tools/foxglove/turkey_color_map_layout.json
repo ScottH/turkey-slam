@@ -1,0 +1,125 @@
+{
+  "configById": {
+    "3D!colormesh": {
+      "cameraState": {
+        "distance": 25,
+        "perspective": true,
+        "phi": 55,
+        "thetaOffset": 30,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.05,
+        "far": 5000
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "meshUpAxis": "z_up"
+      },
+      "transforms": {},
+      "topics": {
+        "/map/color_mesh": {
+          "visible": true
+        },
+        "/map/color_cloud": {
+          "visible": false,
+          "pointSize": 2,
+          "pointShape": "square",
+          "colorMode": "rgb",
+          "colorField": "rgb",
+          "decayTime": 0
+        }
+      },
+      "layers": {
+        "grid": {
+          "visible": true,
+          "layerId": "foxglove.Grid",
+          "frameId": "map",
+          "size": 40,
+          "divisions": 40
+        }
+      }
+    },
+    "3D!colorcloud": {
+      "cameraState": {
+        "distance": 25,
+        "perspective": true,
+        "phi": 55,
+        "thetaOffset": 30,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.05,
+        "far": 5000
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "meshUpAxis": "z_up"
+      },
+      "transforms": {},
+      "topics": {
+        "/map/color_mesh": {
+          "visible": false
+        },
+        "/map/color_cloud": {
+          "visible": true,
+          "pointSize": 2,
+          "pointShape": "square",
+          "colorMode": "rgb",
+          "colorField": "rgb",
+          "decayTime": 0
+        }
+      },
+      "layers": {
+        "grid": {
+          "visible": true,
+          "layerId": "foxglove.Grid",
+          "frameId": "map",
+          "size": 40,
+          "divisions": 40
+        }
+      }
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "first": "3D!colormesh",
+    "second": "3D!colorcloud",
+    "direction": "row",
+    "splitPercentage": 60
+  }
+}
