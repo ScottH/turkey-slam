@@ -1,8 +1,9 @@
 # Benchmarks
 
 Only **measured** numbers go here, each with the commit, configuration and command that produced
-it, so anyone can reproduce them with Docker. Comparisons with other systems will be added from
-their papers' tables, with citations, never from memory.
+it, so anyone can reproduce them with Docker. Other systems will be run by us on the same data and
+scored the same way (planned: [ROADMAP M14](ROADMAP.md#m14--benchmark-alternative-slam-packages)).
+Numbers copied from papers are cited and labelled as such, never quoted from memory.
 
 ## How to reproduce
 

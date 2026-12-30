@@ -35,10 +35,12 @@ this file tracks *what is done* and *what is next*.
 | M11 | Tutorial chapters per module | 🟡 chapters M1–M10 + reproduce walkthrough; exercises with solutions open |
 | M12 | Long-term operation in changing spaces: height-band filter, exclusion zones | ⬜ |
 | M13 | Ground-robot motion: wheel odometry, standstill, degenerate motion | ⬜ |
+| M14 | Benchmark alternative SLAM packages (RTAB-Map, ORB-SLAM3, …) on the same data | ⬜ |
 | v1.0 | [Definition of "solid"](#definition-of-solid-v10-release-criteria) met | ⬜ |
 
 **Recommended order**:
-M1 → M3 (synthetic) → M2 → M3 (EuRoC) → M3 (your data) → M5 → M4 → M6 → M7 → M8 → M12 → M9 → M13 → M10.
+M1 → M3 (synthetic) → M2 → M3 (EuRoC) → M3 (your data) → M5 → M4 → M6 → M7 → M8 → M12 → M9 → M13 → M10 → M14.
+The M14 harness with its first two systems does not depend on M12 / M13 and can start any time.
 Start data collection (**D1–D4**) now, in parallel with M1. Calibration is the long pole for
 running on your own camera.
 
@@ -807,7 +809,7 @@ of guessing.
       changes hurt tracking (📖 HB §7.3.1.2, p. 199–200)
 
 **Verify / Exit**
-- [ ] Benchmarks table: EuRoC, TUM-VI (subset), your D-series, next to published baselines
+- [ ] Benchmarks table: EuRoC, TUM-VI (subset), your D-series (other systems: M14)
 - [ ] Real time on Jetson Orin at 848×480 @ 30 Hz (≤ 33 ms p95 end-to-end)
 - [ ] CPU and memory budget documented for a 1-hour run
 
@@ -855,6 +857,81 @@ indistinguishable from accelerometer bias (📖 HB §11.3.3, Table 11.1).*
 **Exit**
 - [ ] D21: drift < 1 % of distance with vision; with a 10 s vision blackout, < 0.5 m error
 - [ ] No regressions on the handheld benchmarks with wheel odometry disabled
+
+---
+
+## M14 — Benchmark alternative SLAM packages
+
+*Our numbers mean little without the alternatives next to them. We run the other systems ourselves,
+on the same data, machine and scorer. Which systems, and why these rules:
+[DEV_PLAN.md § M14](DEV_PLAN.md#m14--benchmark-alternative-slam-packages).*
+
+**Build: harness**
+- [ ] `tools/compare/systems.yaml`: one entry per system (repository, pinned commit, licence, image,
+      config per dataset, outputs: causal / final, body or camera frame)
+- [ ] One image per system in `docker/compare/<system>/`, separate from `turkey/dev`: a wrapper takes
+      an ASL folder and writes `estimate.tum` (causal) and / or `final.tum`, both in the IMU frame,
+      plus CPU time, wall time and peak RAM. No Turkey code links to any of them
+- [ ] `tools/compare_systems.py`: runs systems × sequences × repeats, scores every one (Turkey
+      included) with `tools/evaluate.py` + `tools/metrics.py`, writes `report.md` + `summary.json`
+- [ ] Repeats: 5 runs at start frames 0 / 2 / 4 / 6 / 8, the same for every system. Turkey is
+      deterministic, so identical runs would hide its spread
+- [ ] Foxglove: ground truth and all systems' aligned trajectories in one layout, per sequence
+
+**Build: core packages** (in this order; each is usable on its own)
+- [ ] **RTAB-Map**: in apt for Jazzy and the usual ROS 2 / Nav2 choice, so the one users would
+      otherwise pick. Its EuRoC tool uses the IMU through an orientation filter: label it
+      "stereo + gravity", not VIO
+- [ ] **ORB-SLAM3** (stereo-inertial): the main full-SLAM accuracy baseline
+- [ ] **Basalt**: VIO, and the offline `basalt_mapper` as its "final" result (its documentation
+      saves trajectories from the GUI: find or patch in a headless way)
+- [ ] **OpenVINS** (stereo + IMU): filter-based odometry
+- [ ] **VINS-Fusion** (stereo + IMU, with `loop_fusion`): ROS 1, so it needs an old base image
+- [ ] **OKVIS2-X** (visual-inertial only, no depth network / LiDAR / GNSS): ships a EuRoC config,
+      needs one for TUM-VI
+
+**Build: optional packages** (each answers one extra question)
+- [ ] **Isaac ROS Visual SLAM / cuVSLAM** (`Inertial` mode; benchmark the library directly): what does
+      a GPU buy on gpubox and Jetson?
+- [ ] **AirSLAM** (stereo + IMU, learned features): is a learned front end worth it?
+- [ ] **Kimera-VIO** (stereo + IMU, GTSAM): same smoother library, different front end
+- [ ] **stella_vslam** or **OV²SLAM** (stereo, no IMU): how much does the IMU add?
+
+**Build: comparisons**
+- [ ] **Accuracy**: causal and final ATE (SE(3) and 4-DoF) and drift at 5 m, in separate tables
+- [ ] **Robustness**: completed runs out of 5, % of the sequence tracked, time to first estimate
+- [ ] **Cost**: CPU-seconds per second of data, peak RAM, p99 frame time where the system exposes
+      it; measure with dense mapping / grids off everywhere, then Turkey and RTAB-Map with them on
+- [ ] **Relocalization** in a saved map (the M6 pairs), for systems that can save and load one
+- [ ] **Lifelong and map output**, Turkey vs. RTAB-Map: the six-session TUM-VI chain (M7), map size,
+      and the 2D grid each gives Nav2
+- [ ] **Our sensor**: the office bags, end-point error; needs a bag → ASL export and the Kalibr
+      calibration (D1, D2) first, or we would be comparing tolerance to a bad calibration
+- [ ] **Jetson** (with F8): the cost table again for Turkey and the systems that build on arm64
+
+**Verify**
+- [ ] Sanity gate per system: our median ATE on EuRoC is close to its paper's (within 1.5×, same
+      mode and alignment); otherwise the row is marked "not reproduced" until explained
+- [ ] Frame check: a deliberate camera-frame trajectory fails the wrapper's test (the lever arm alone
+      costs centimetres)
+- [ ] Failed runs appear as failures and never drop out of a mean silently
+- [ ] Turkey through the harness gives the same numbers as `regression_report.py`
+
+**Data**
+- [ ] **Held-out sequences**, never used to tune Turkey: EuRoC V1_01, V1_03, V2_01–V2_03 and TUM-VI
+      `corridor1`, `magistrale1` (start / end ground truth only). The 12 registered sequences are the
+      ones Turkey was developed on, so results on them favour Turkey; report the two sets apart
+- [ ] Use one repaired copy of EuRoC for everyone: MH_04 and V2_03 have unequal left / right frame
+      counts (noted in Kimera-VIO's README)
+- [ ] Turkey's commit and configs are frozen *before* the first held-out run
+- [ ] The 12 registered sequences (on disk), office bags, later D-series
+
+**Exit**
+- [ ] `docs/benchmarks.md`: comparison tables for the six core packages on both sets, with commits,
+      configs and one command to reproduce; README links them
+- [ ] v1.0 **Accuracy** criterion checked against these runs
+- [ ] Every sequence where Turkey is clearly worse (> 1.2× the best) has a written cause or a roadmap
+      item
 
 ---
 
@@ -948,8 +1025,9 @@ alongside) so failures can be replayed offline.
 Turkey v1.0 is declared when **all** of these hold, with the evidence linked from
 `docs/benchmarks.md`:
 
-- [ ] **Accuracy**: EuRoC full-system ATE within 1.2× of the best published open-source
-      stereo-inertial result on each sequence (ORB-SLAM3 / VINS-Fusion / Basalt)
+- [ ] **Accuracy**: EuRoC full-system ATE within 1.2× of the best open-source stereo-inertial
+      result on each sequence (ORB-SLAM3 / VINS-Fusion / Basalt / OKVIS2-X), both as published and
+      as measured by us (M14)
 - [ ] **Loop closure precision**: zero false loops across all benchmark and D-series data
 - [ ] **Lifelong**: D13 and D14 targets met (pruning, relocalization ≥ 95 %, bounded map)
 - [ ] **Dynamic**: D8 and D9 targets met

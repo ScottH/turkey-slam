@@ -127,6 +127,13 @@ title.
   for Visual-Inertial Estimation." *ICRA*, 2020. — State-of-the-art filter-based VIO, with superb documentation.
 * **[Rosinol20]** A. Rosinol, M. Abate, Y. Chang, L. Carlone. "Kimera: an Open-Source Library for
   Real-Time Metric-Semantic Localization and Mapping." *ICRA*, 2020. — VIO plus metric-semantic mapping in one system.
+* **[Leutenegger22]** S. Leutenegger. "OKVIS2: Realtime Scalable Visual-Inertial SLAM with Loop
+  Closure." arXiv:2202.09199, 2022. — OKVIS with loop closure.
+* **[Boche25]** S. Boche, J. Jung, S. Barbas Laina, S. Leutenegger. "OKVIS2-X: Open Keyframe-based
+  Visual-Inertial SLAM Configurable with Dense Depth or LiDAR, and GNSS." *IEEE Transactions on
+  Robotics*, 2025. arXiv:2510.04612. — The maintained successor; a baseline in M14.
+* **[Korovko25]** A. Korovko et al. "cuVSLAM: CUDA accelerated visual odometry and mapping."
+  arXiv:2506.04359, 2025. — NVIDIA's GPU visual(-inertial) SLAM; an optional baseline in M14.
 * **[Strasdat12]** H. Strasdat, J. M. M. Montiel, A. J. Davison. "Visual SLAM: Why filter?" *Image
   and Vision Computing* 30(2), 2012. — Why optimization beats filtering per unit of compute.
 
