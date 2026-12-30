@@ -50,6 +50,7 @@ Laptop, office2 live unless noted. "Worker" is a frame's whole turn on the worke
 | 11 | #36 | a running voxel rebuild restarts when newer loop corrections make it stale | all | office: no second full rebuild after the walk; run 343 → 337 s | identical voxels (unit tests) |
 | 12 | #36 | prune every 50 scans, no inner-node refresh while mapping, tree size cached | all | office: integration 169 → 91 s (maintenance 38 → 12 s), map publish 821 → 104 ms; run 337 → 316 s; deterministic replay 429 → 392 s | identical map (inner nodes refreshed before saving) |
 | 13 | #36 | localization-only mode (`mapping.localization_only`) | option | EuRoC / TUM-VI query sessions: loop closer −34 %, wall time −23 % | pose error as in mapping mode on all 13 pairs |
+| 14 | #41 | voxel rebuild on all cores: rays of 8 scans at once, tree updates split by 16-voxel block | all | office (loaded laptop, A/B): finishing after the walk 35.5 → 17.7 s, run 331 → 312 s; rebuild slice p95 254 → 103 ms; frames dropped 1170 → 634 | byte-identical octree (unit test), grid and trajectories (office2 replay vs main) |
 
 ### 0. The first profile (PR #27)
 
@@ -386,9 +387,8 @@ What is left of the 316 s: ~5 s start-up, the 279 s walk, 3 s until the node not
 and **~26 s finishing the voxel map**. The walk ends where it started, so the last loop
 corrections land in its final seconds, and every scan has to be re-integrated at the corrected
 poses once more (312 scans, ~85 ms each with the CPU to itself; the tree updates are
-single-threaded). Everything else keeps up with the walk. Next lever: rebuild in parallel by
-octree octant (separate trees per octant, transplanted at the swap), which would cut that tail
-to a few seconds and the background rebuild CPU with it.
+single-threaded). Everything else keeps up with the walk. Next lever: rebuild in parallel
+(#14, below).
 
 **#13, localization only** (`mapping.localization_only`, node parameter `localization_only`):
 the loaded map is frozen. Keyframes still relocalize and match the map's keyframes (the map's
@@ -418,6 +418,43 @@ Both keep up with the walk. The two modes' map-frame trajectories differ by 2.1 
 28 cm (p95): mapping mode refines the map as it goes, localization holds it. Caveat of the
 replay, not of the mode: loading the map takes ~13 s, and the frames played meanwhile are
 dropped (410 in both runs), so these runs start 13 s into the bag.
+
+### 14. The voxel rebuild on all cores (PR #41)
+
+A rebuild re-integrates every stored scan into a fresh octree. Only the ray casting of each scan
+used several threads; the tree updates — the larger part — ran on one core, scan after scan.
+Now `VoxelMap::rebuildScans()` takes 8 scans at a time:
+
+1. their rays as 64 (scan, sector) tasks on all cores (the same code integration uses);
+2. the tree nodes down to 16-voxel blocks (0.8 m), created on one thread;
+3. the voxel updates on all cores, each block owned by one thread, which applies that block's
+   updates scan by scan.
+
+A voxel sees the same updates in the same order as before, which matters because clamped
+log-odds updates do not commute: the octree is **byte-identical** to the one-scan-at-a-time
+result for any number of threads (`test_voxel_map: ParallelRebuildEqualsSerialIntegration`
+compares the saved files). The first plan, separate trees per octant transplanted at the swap,
+is not possible with OctoMap's API (child pointers are private to the tree class); writing
+disjoint blocks of one tree, with each thread counting its new nodes in a scratch tree, is.
+
+Big office loop, live-paced, Foxglove on, laptop. Two other jobs and a browser kept 1–2 cores
+busy during these runs, so they were measured back to back (main, then this), not against the
+316 s above:
+
+| | run | walk end → map finished | rebuild slice per keyframe, p95 | frames dropped | rebuilds finished |
+|---|---|---|---|---|---|
+| main (#36) | 331 s | 35.5 s | 254 ms | 1170 | 1 (four restarts) |
+| **parallel rebuild** | **312 s** | **17.7 s** | **103 ms** | **634** | 2 |
+
+Synthetic scene (unit test): 25 ms per re-integrated scan, against 69 ms for integrating one.
+Deterministic replays (office2, with a rebuild at the end) give identical grid, trajectories and
+loops to main.
+
+What is left of the tail is no longer the rebuild: the last one finished in the voxel thread's
+ordinary one-scan slices while it worked off the integration jobs (disparity + integration,
+~350 ms each under load) still queued when the walk ended. Next lever: give the end-of-run
+drain the same treatment — integrate the queued scans' disparities in parallel, or skip
+integrating scans that a pending rebuild will re-integrate anyway.
 
 ## What did not help
 

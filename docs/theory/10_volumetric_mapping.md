@@ -284,6 +284,24 @@ Two lessons from that office loop:
   while mapping (every query reads leaves), so they are refreshed only before saving, pruning
   runs every 50 scans, and the size is cached. Integration per scan halved.
 
+### 8.4 Rebuilding on all cores
+
+Re-integrating a scan is two steps: cast its rays (which voxels did it see free, which
+occupied?) and update those voxels in the tree. Ray casting only reads the tree, so it already
+ran on several threads. The updates did not, for a reason worth spelling out: **clamped log-odds
+updates do not commute.** A voxel at the clamp limit that gets a hit and then a miss ends
+somewhere else than one that gets the miss and then the hit. So the scans cannot simply be
+divided among threads.
+
+What can be divided is *space*. Each voxel's updates must come in scan order, but different
+voxels are independent. The rebuild therefore takes a batch of scans, casts all their rays in
+parallel, and then gives every 16 × 16 × 16-voxel block to one thread, which applies that block's
+updates scan by scan. The tree nodes above the blocks are shared, so they are created first, on
+one thread; below a block, only its owner ever writes. The result is the same octree, bit for
+bit, as integrating the scans one after another, on any number of cores: the same order per
+voxel, and no arithmetic changes. On the big office loop it halved the time to a finished map
+after the walk, and each background rebuild slice costs well under half as much.
+
 ## 9. Occupancy versus TSDF
 
 | | Occupancy (log-odds) | TSDF (truncated signed distance) [Curless96, Newcombe11, Oleynikova17] |

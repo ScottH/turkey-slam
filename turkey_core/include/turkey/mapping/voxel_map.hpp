@@ -160,6 +160,17 @@ class VoxelMap {
   };
   std::vector<ChangeEvent> apply(double t, const gtsam::Pose3& T_map_cam,
                                  const std::vector<cv::Point3f>& points, bool events);
+  /// Ray casting for one scan, in three steps so that a rebuild can spread many scans' sectors
+  /// over threads: prepareRays() (endpoints, sorted by azimuth), castSector() for each of the
+  /// kRayChunks sectors (read-only on the tree, independent), mergeRays() (sorted, unique keys;
+  /// free excludes occupied). The result does not depend on how the sectors were scheduled.
+  struct RayJob;
+  void prepareRays(const gtsam::Pose3& T_map_cam, const std::vector<cv::Point3f>& points_cam,
+                   RayJob* job) const;
+  void castSector(RayJob* job, std::size_t sector) const;
+  static void mergeRays(RayJob* job);
+  /// Re-integrates scans [first, last) into next_ on all cores (see rebuildStep()).
+  void rebuildScans(std::size_t first, std::size_t last);
   bool nearSurface(const octomap::OcTreeKey& key, double t, bool established) const;
   /// Refreshes inner nodes and prunes identical children (every few scans, and before saving).
   void maintain();
@@ -182,9 +193,10 @@ class VoxelMap {
   // Per-scan key buffers, REUSED across scans (packed 48-bit keys, sorted + unique): one heap
   // allocation per key in hash sets fragmented the heap (MH_04: 865 MB freed but kept by malloc).
   static constexpr std::size_t kRayChunks = 8;
-  std::vector<uint64_t> ray_free_[kRayChunks], ray_occupied_[kRayChunks], merged_free_,
-      merged_occupied_;
+  std::unique_ptr<RayJob> ray_;                ///< integrate()'s
+  std::vector<std::unique_ptr<RayJob>> jobs_;  ///< a rebuild's, one per scan of a batch
   int scans_since_maintenance_ = 0;
+  class RebuildTree;
   std::unique_ptr<octomap::OcTree> next_;  ///< map being rebuilt (sliced), null when idle
   std::size_t next_pos_ = 0;               ///< next stored scan to re-integrate into next_
   std::unordered_map<int, gtsam::Pose3> next_poses_;
@@ -192,7 +204,6 @@ class VoxelMap {
   std::size_t tree_bytes_ = 0;  ///< treeBytes(), refreshed at maintain() / load()
   struct Index;                 // see indexTouch()
   std::unique_ptr<Index> index_;
-  bool indexing_ = true;  ///< false while apply() writes the map being rebuilt
 };
 
 /// Writes the grid in the ROS map_server format (`<stem>.pgm` + `<stem>.yaml`), which Nav2 loads.
