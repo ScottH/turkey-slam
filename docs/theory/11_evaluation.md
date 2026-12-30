@@ -102,7 +102,9 @@ one. **Compare like with like**: Turkey's comparison with other systems
 
 A live trajectory must also stay in **one world frame** to be aligned at all. ORB-SLAM3 redefines
 its world when the IMU initializes and when it starts a new map, so only the longest stretch in one
-frame is scored, and the rest lowers its coverage.
+frame is scored, and the rest lowers its coverage. Later optimizations can also move its whole
+world, map and camera together, by metres. That is a change of coordinates, not a localization
+error, so its live poses are taken relative to the map's first keyframe, which moves along.
 
 ---
 

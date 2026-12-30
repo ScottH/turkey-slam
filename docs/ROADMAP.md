@@ -35,7 +35,7 @@ this file tracks *what is done* and *what is next*.
 | M11 | Tutorial chapters per module | 🟡 chapters M1–M10 + reproduce walkthrough; exercises with solutions open |
 | M12 | Long-term operation in changing spaces: height-band filter, exclusion zones | ⬜ |
 | M13 | Ground-robot motion: wheel odometry, standstill, degenerate motion | ⬜ |
-| M14 | Benchmark alternative SLAM packages (RTAB-Map, ORB-SLAM3, …) on the same data | ⬜ |
+| M14 | Benchmark alternative SLAM packages (RTAB-Map, ORB-SLAM3, …) on the same data | 🟡 harness, RTAB-Map and ORB-SLAM3; four packages and held-out data open |
 | v1.0 | [Definition of "solid"](#definition-of-solid-v10-release-criteria) met | ⬜ |
 
 **Recommended order**:
@@ -867,22 +867,24 @@ on the same data, machine and scorer. Which systems, and why these rules:
 [DEV_PLAN.md § M14](DEV_PLAN.md#m14--benchmark-alternative-slam-packages).*
 
 **Build: harness**
-- [ ] `tools/compare/systems.yaml`: one entry per system (repository, pinned commit, licence, image,
-      config per dataset, outputs: causal / final, body or camera frame)
-- [ ] One image per system in `docker/compare/<system>/`, separate from `turkey/dev`: a wrapper takes
-      an ASL folder and writes `estimate.tum` (causal) and / or `final.tum`, both in the IMU frame,
-      plus CPU time, wall time and peak RAM. No Turkey code links to any of them
-- [ ] `tools/compare_systems.py`: runs systems × sequences × repeats, scores every one (Turkey
-      included) with `tools/evaluate.py` + `tools/metrics.py`, writes `report.md` + `summary.json`
-- [ ] Repeats: 5 runs at start frames 0 / 2 / 4 / 6 / 8, the same for every system. Turkey is
+- [x] `tools/compare/systems.yaml`: one entry per system (version, licence, image, config per
+      dataset, where its trajectories come from)
+- [x] One image per system in `docker/compare/<system>/`, separate from `turkey/dev`, with a runner
+      that writes the live and final trajectories in the IMU frame; CPU time, wall time and peak RAM
+      measured alike for all (`tools/compare/measure.py`). No Turkey code links to any of them
+- [x] `tools/compare/run.sh` (the one command; needs only Docker) and `tools/compare_systems.py`
+      (scores every system, Turkey included, with `evaluate.py` + `metrics.py`; `report.md`,
+      `summary.json`)
+- [x] Repeats: 5 runs at start frames 0 / 2 / 4 / 6 / 8, the same for every system. Turkey is
       deterministic, so identical runs would hide its spread
-- [ ] Foxglove: ground truth and all systems' aligned trajectories in one layout, per sequence
+- [x] Foxglove: ground truth and all systems' aligned trajectories in one layout, per sequence
+      (`tools/compare/to_mcap.py`, `tools/foxglove/turkey_compare_layout.json`)
 
 **Build: core packages** (in this order; each is usable on its own)
-- [ ] **RTAB-Map**: in apt for Jazzy and the usual ROS 2 / Nav2 choice, so the one users would
+- [x] **RTAB-Map**: in apt for Jazzy and the usual ROS 2 / Nav2 choice, so the one users would
       otherwise pick. Its EuRoC tool uses the IMU through an orientation filter: label it
       "stereo + gravity", not VIO
-- [ ] **ORB-SLAM3** (stereo-inertial): the main full-SLAM accuracy baseline
+- [x] **ORB-SLAM3** (stereo-inertial): the main full-SLAM accuracy baseline
 - [ ] **Basalt**: VIO, and the offline `basalt_mapper` as its "final" result (its documentation
       saves trajectories from the GUI: find or patch in a headless way)
 - [ ] **OpenVINS** (stereo + IMU): filter-based odometry
@@ -912,16 +914,16 @@ on the same data, machine and scorer. Which systems, and why these rules:
 **Verify**
 - [ ] Sanity gate per system: our median ATE on EuRoC is close to its paper's (within 1.5×, same
       mode and alignment); otherwise the row is marked "not reproduced" until explained
-- [ ] Frame check: a deliberate camera-frame trajectory fails the wrapper's test (the lever arm alone
+- [x] Frame check (`tools/compare/test_compare.py`): a deliberate camera-frame trajectory fails the wrapper's test (the lever arm alone
       costs centimetres)
-- [ ] Failed runs appear as failures and never drop out of a mean silently
-- [ ] Turkey through the harness gives the same numbers as `regression_report.py`
+- [x] Failed runs appear as failures and never drop out of a mean silently
+- [x] Turkey through the harness gives the same numbers as `regression_report.py`
 
 **Data**
 - [ ] **Held-out sequences**, never used to tune Turkey: EuRoC V1_01, V1_03, V2_01–V2_03 and TUM-VI
       `corridor1`, `magistrale1` (start / end ground truth only). The 12 registered sequences are the
       ones Turkey was developed on, so results on them favour Turkey; report the two sets apart
-- [ ] Use one repaired copy of EuRoC for everyone: MH_04 and V2_03 have unequal left / right frame
+- [x] Only true stereo pairs, the same for everyone (`tools/compare/prepare.py`): MH_04 and V2_03 have unequal left / right frame
       counts (noted in Kimera-VIO's README)
 - [ ] Turkey's commit and configs are frozen *before* the first held-out run
 - [ ] The 12 registered sequences (on disk), office bags, later D-series

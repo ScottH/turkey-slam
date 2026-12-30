@@ -25,9 +25,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <sstream>
 #include <string>
@@ -97,7 +99,9 @@ double msSince(std::chrono::steady_clock::time_point t0) {
 
 int run(const std::string& seq, const std::string& config_file, const std::string& out) {
   ULogger::setType(ULogger::kTypeConsole);
-  ULogger::setLevel(ULogger::kError);
+  // RUNNER_DEBUG=1: RTAB-Map's warnings, and the first rectified pair as images.
+  const bool debug = std::getenv("RUNNER_DEBUG") != nullptr;
+  ULogger::setLevel(debug ? ULogger::kWarning : ULogger::kError);
   const YAML::Node camera = YAML::LoadFile(config_file)["camera"];
   const bool fisheye = camera["model"].as<std::string>() == "pinhole-equidistant";
   const Transform T_imu_left = readTransform(camera["T_imu_left"]);
@@ -115,6 +119,26 @@ int run(const std::string& seq, const std::string& config_file, const std::strin
   StereoCameraModel model("stereo", readCamera(camera, "left", fisheye, T_base_imu * T_imu_left),
                           readCamera(camera, "right", fisheye, T_base_imu * T_imu_right),
                           T_imu_right.inverse() * T_imu_left);
+  if (fisheye) {
+    // RTAB-Map 0.23's own fisheye rectification fails for TUM-VI's very wide lens: it puts the
+    // principal point thousands of pixels outside the image, so every frame comes out black. Same
+    // intent, computed here: rows aligned, the original focal length, the centre in the middle.
+    const CameraModel l = model.left(), r2 = model.right();
+    const Transform T_right_left = T_imu_right.inverse() * T_imu_left;
+    cv::Mat R_rl, t_rl, R1, R2, P1, P2, Q;
+    T_right_left.rotationMatrix().convertTo(R_rl, CV_64FC1);
+    T_right_left.translationMatrix().convertTo(t_rl, CV_64FC1);
+    cv::stereoRectify(l.K_raw(), cv::Mat(), r2.K_raw(), cv::Mat(), l.imageSize(), R_rl, t_rl, R1,
+                      R2, P1, P2, Q, cv::CALIB_ZERO_DISPARITY, -1, l.imageSize());
+    const double f = l.K_raw().at<double>(0, 0), baseline = cv::norm(t_rl);
+    P1 = (cv::Mat_<double>(3, 4) << f, 0, l.imageWidth() / 2.0 - 0.5, 0, 0, f,
+          l.imageHeight() / 2.0 - 0.5, 0, 0, 0, 1, 0);
+    P2 = P1.clone();
+    P2.at<double>(0, 3) = -f * baseline;
+    model = StereoCameraModel("stereo", l.imageSize(), l.K_raw(), l.D_raw(), R1, P1, r2.imageSize(),
+                              r2.K_raw(), r2.D_raw(), R2, P2, R_rl, t_rl, cv::Mat(), cv::Mat(),
+                              l.localTransform());
+  }
   // Rectification turns the left camera, so its pose in the base frame must turn with it. RTAB-Map's
   // own tool skips this (its poses are then off by that small rotation); we correct it, in
   // RTAB-Map's favour, because the output must be in the true IMU frame.
@@ -124,9 +148,10 @@ int run(const std::string& seq, const std::string& config_file, const std::strin
       R1.at<double>(1, 1), R1.at<double>(1, 2), 0, R1.at<double>(2, 0), R1.at<double>(2, 1),
       R1.at<double>(2, 2), 0);
   model.setLocalTransform(T_base_imu * T_imu_left * T_rect.inverse());
-  if (!model.initRectificationMap()) throw std::runtime_error("rectification failed");
+  model.initRectificationMap();
+  if (!model.isRectificationMapInitialized()) throw std::runtime_error("rectification failed");
   std::cout << "rectified fx " << model.left().fx() << "  baseline " << model.baseline()
-            << std::endl;
+            << "\nP left " << model.left().P() << "\nP right " << model.right().P() << std::endl;
 
   const std::string cam0 = seq + "/mav0/cam0", cam1 = seq + "/mav0/cam1";
   const auto left = readCsv(cam0 + "/data.csv"), right = readCsv(cam1 + "/data.csv");
@@ -186,6 +211,10 @@ int run(const std::string& seq, const std::string& config_file, const std::strin
 
     SensorData data(model.left().rectifyImage(raw_left), model.right().rectifyImage(raw_right),
                     model, static_cast<int>(i) + 1, t);
+    if (debug && i == 0) {
+      cv::imwrite(out + "/rectified_left.png", data.imageRaw());
+      cv::imwrite(out + "/rectified_right.png", data.rightRaw());
+    }
     OdometryInfo info;
     const Transform pose = odometry->process(data, &info);
     if (covariance.empty() ||

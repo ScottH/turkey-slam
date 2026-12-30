@@ -17,4 +17,5 @@ cat >> CMakeLists.txt <<'CMAKE'
 
 add_executable(turkey_runner EXCLUDE_FROM_ALL turkey_runner.cc)
 target_link_libraries(turkey_runner ${PROJECT_NAME})
+set_target_properties(turkey_runner PROPERTIES RUNTIME_OUTPUT_DIRECTORY /opt/runner)
 CMAKE

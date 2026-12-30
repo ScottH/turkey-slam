@@ -11,4 +11,4 @@ case "$1" in
 esac
 cp "$settings" "$3/settings.yaml"
 if [ "${4:-}" = --no-loops ]; then printf '\nloopClosing: 0\n' >> "$3/settings.yaml"; fi
-exec $root/turkey_runner_bin $root/Vocabulary/ORBvoc.txt "$3/settings.yaml" "$2" "$3" "$clahe"
+exec /opt/runner/turkey_runner $root/Vocabulary/ORBvoc.txt "$3/settings.yaml" "$2" "$3" "$clahe"

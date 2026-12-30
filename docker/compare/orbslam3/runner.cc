@@ -56,7 +56,8 @@ int run(char** argv) {
   ORB_SLAM3::System slam(argv[1], argv[2], ORB_SLAM3::System::IMU_STEREO, false);
   const auto clahe = cv::createCLAHE(3.0, cv::Size(8, 8));
   std::ofstream live(out + "/live.csv"), times(out + "/frame_ms.txt");
-  live << "#timestamp [ns],map,imu_initialized,state,x,y,z,qx,qy,qz,qw\n";
+  live << "#timestamp [ns],map,imu_initialized,state,x,y,z,qx,qy,qz,qw,"
+          "anchor_x,anchor_y,anchor_z,anchor_qx,anchor_qy,anchor_qz,anchor_qw\n";
 
   // The last IMU sample not after the first frame starts the first integration, as in the examples.
   std::size_t k = 0;
@@ -93,11 +94,22 @@ int run(char** argv) {
     const auto p = T_world_body.translation();
     const auto q = T_world_body.unit_quaternion();
     auto* map = slam.GetAtlas()->GetCurrentMap();
-    char line[320];
-    std::snprintf(line, sizeof line, "%s,%lu,%d,%d,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f\n",
+    // ORB-SLAM3's optimizations may move its whole world, map and camera together, by metres. The
+    // map's first keyframe moves along: it is the anchor that makes live poses comparable over
+    // time (SaveTrajectoryEuRoC uses the same one).
+    // (GetOriginKF() returns an uninitialized pointer while the map is empty.)
+    auto* origin = map->KeyFramesInMap() > 0 ? map->GetOriginKF() : nullptr;
+    const Sophus::SE3f T_world_anchor = origin ? origin->GetImuPose() : Sophus::SE3f();
+    const auto ap = T_world_anchor.translation();
+    const auto aq = T_world_anchor.unit_quaternion();
+    char line[512];
+    std::snprintf(line, sizeof line,
+                  "%s,%lu,%d,%d,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,"
+                  "%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f\n",
                   left[i][0].c_str(), static_cast<unsigned long>(map->GetId()),
                   map->isImuInitialized() ? 1 : 0, slam.GetTrackingState(), p.x(), p.y(), p.z(),
-                  q.x(), q.y(), q.z(), q.w());
+                  q.x(), q.y(), q.z(), q.w(), ap.x(), ap.y(), ap.z(), aq.x(), aq.y(), aq.z(),
+                  aq.w());
     live << line;
   }
   live.close();
@@ -105,13 +117,27 @@ int run(char** argv) {
   slam.Shutdown();
 
   slam.SaveTrajectoryEuRoC(out + "/final_ns.txt");
+  // The saved poses are relative to the first keyframe of the largest map, which loses the gravity
+  // direction. Turn them back into the gravity-aligned world (a constant rotation).
+  ORB_SLAM3::Map* largest = nullptr;
+  for (auto* m : slam.GetAtlas()->GetAllMaps()) {
+    if (!largest || m->KeyFramesInMap() > largest->KeyFramesInMap()) largest = m;
+  }
+  Eigen::Quaternionf R_world_anchor = Eigen::Quaternionf::Identity();
+  if (largest && largest->KeyFramesInMap() > 0) {
+    R_world_anchor = largest->GetOriginKF()->GetImuPose().unit_quaternion();
+  }
   std::ifstream in(out + "/final_ns.txt");
   std::ofstream tum(out + "/final.tum");
   double ns;
-  for (std::string rest; in >> ns && std::getline(in, rest);) {
-    char t[64];
-    std::snprintf(t, sizeof t, "%.9f", ns / 1e9);
-    tum << t << rest << '\n';
+  float x, y, z, qx, qy, qz, qw;
+  while (in >> ns >> x >> y >> z >> qx >> qy >> qz >> qw) {
+    const Eigen::Vector3f p = R_world_anchor * Eigen::Vector3f(x, y, z);
+    const Eigen::Quaternionf q = R_world_anchor * Eigen::Quaternionf(qw, qx, qy, qz);
+    char line[256];
+    std::snprintf(line, sizeof line, "%.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f\n", ns / 1e9, p.x(),
+                  p.y(), p.z(), q.x(), q.y(), q.z(), q.w());
+    tum << line;
   }
   return 0;
 }

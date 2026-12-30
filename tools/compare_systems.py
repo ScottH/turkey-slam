@@ -14,6 +14,7 @@ included) and `final` (after the last optimization).
 
 A run COMPLETES if it exits cleanly and its trajectory covers at least 90 % of the sequence.
 Tables show the median [min–max] over completed runs, and how many completed if not all did.
+`partial`: no run completed, but some tracked a part of the sequence.
 """
 
 import argparse
@@ -118,21 +119,52 @@ def plan(args):
 # --- score -----------------------------------------------------------------------------------
 
 
+def rotation(q):
+    """Rotation matrices of quaternions (…, 4) in x y z w order."""
+    x, y, z, w = np.moveaxis(np.asarray(q, float), -1, 0)
+    return np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+                     2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+                     2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+                    axis=-1).reshape(*x.shape, 3, 3)
+
+
+def multiply(a, b):
+    """Hamilton product of quaternions (x y z w)."""
+    av, aw, bv, bw = a[..., :3], a[..., 3:], b[..., :3], b[..., 3:]
+    return np.concatenate([aw * bv + bw * av + np.cross(av, bv),
+                           aw * bw - np.sum(av * bv, axis=-1, keepdims=True)], axis=-1)
+
+
 def live_segment(path):
     """TUM lines of the longest stretch of a live log in ONE world frame, and its number of maps.
 
-    ORB-SLAM3 redefines its world when the IMU initializes (gravity alignment) and when it starts a
-    new map. Poses from before and after are in different frames and cannot be aligned together, so
-    only the longest stretch with an initialized IMU is scored; the rest counts as not covered.
+    ORB-SLAM3 redefines its world (a) when the IMU initializes (gravity alignment) and when it
+    starts a new map, and (b) in later optimizations, which may move map and camera together by
+    metres (seen: up to 4 m, about 15 s after initialization). Neither is an error of the pose in
+    the map. (a) Only the longest stretch in one map with an initialized IMU is scored; the rest
+    counts as not covered. (b) Every pose is taken relative to where the map's first keyframe is at
+    that moment, as ORB-SLAM3's own save function does, then turned by that keyframe's last
+    orientation so that gravity stays known (4-DoF alignment).
     """
-    segments = {}
+    maps = {}
     for line in pathlib.Path(path).read_text().splitlines():
         if line.startswith('#'):
             continue
-        ns, map_id, initialized, state, *pose = line.split(',')
-        if initialized == '1' and int(state) in TRACKED_STATES and len(pose) == 7:
-            segments.setdefault(map_id, []).append(' '.join([seconds(int(ns)), *pose]))
-    return max(segments.values(), key=len, default=[]), len(segments)
+        ns, map_id, initialized, state, *numbers = line.split(',')
+        if initialized == '1' and int(state) in TRACKED_STATES and len(numbers) == 14:
+            maps.setdefault(map_id, []).append((int(ns), [float(x) for x in numbers]))
+    if not maps:
+        return [], 0
+    rows = max(maps.values(), key=len)
+    v = np.array([r[1] for r in rows])
+    p, q, anchor_p, anchor_q = v[:, :3], v[:, 3:7], v[:, 7:10], v[:, 10:14]
+    relative = np.einsum('nji,nj->ni', rotation(anchor_q), p - anchor_p)
+    inverse = anchor_q * [-1, -1, -1, 1]
+    last = np.broadcast_to(anchor_q[-1], anchor_q.shape)
+    p = relative @ rotation(anchor_q[-1]).T
+    q = multiply(last, multiply(inverse, q))
+    return [' '.join([seconds(ns), *(f'{x:.9f}' for x in (*a, *b))])
+            for (ns, _), a, b in zip(rows, p, q)], len(maps)
 
 
 def coverage(times, frames, sparse):
@@ -205,6 +237,14 @@ def cell(rows, kind, key, pattern='{:.3f}'):
     if not rows or kind not in rows[0]:
         return '–', None
     if not ok:
+        # Lost track for part of the sequence: say how much, and how good the rest is. No median is
+        # returned: errors over an easier part must not enter the means.
+        partial = [r[kind] for r in rows if r[kind]['status'] == 'partial'
+                   and r[kind].get(key) is not None]
+        if partial:
+            covered = statistics.median(p['coverage'] for p in partial)
+            value = pattern.format(statistics.median(p[key] for p in partial))
+            return f'**partial** (0/{len(rows)}): {value} over {covered:.0%}', None
         return f'**failed** (0/{len(rows)})', None
     median = statistics.median(ok)
     text = pattern.format(median)
@@ -216,7 +256,9 @@ def cell(rows, kind, key, pattern='{:.3f}'):
 
 
 def table(rows, systems, sequences, kind, key, pattern='{:.3f}'):
-    shown = [s for s in systems if kind in systems[s]['outputs'] and s != 'turkey_dense']
+    # Turkey's trajectory does not depend on its voxel map: list it once.
+    shown = [s for s in systems if kind in systems[s]['outputs']
+             and not (s == 'turkey_dense' and 'turkey' in systems)]
     lines = ['| Sequence | ' + ' | '.join(systems[s]['label'] for s in shown) + ' |',
              '|---|' + '---:|' * len(shown)]
     medians = {s: {} for s in shown}
@@ -253,12 +295,13 @@ def report(args):
     out = [f'# SLAM comparison — {datetime.datetime.now():%Y-%m-%d %H:%M}', '',
            f"Turkey commit `{planned['commit']}` · {m['cpu']} ({m['cores']} threads) · start frames "
            f"{planned['starts']} · one run at a time", '']
-    if versions.exists():
+    if versions.exists() and versions.stat().st_size:
         out += ['```', versions.read_text().strip(), '```', '']
     if planned['skipped']:
         out += [f"No data for: {', '.join(planned['skipped'])}", '']
     out += ['Each cell: median [min–max] over the runs. **(k/N)**: only k of N runs completed (clean '
-            f'exit, ≥ {MIN_COVERAGE:.0%} of the sequence covered). ATE: RMSE in metres after SE(3) '
+            f'exit, ≥ {MIN_COVERAGE:.0%} of the sequence covered); *partial*: none did, error over the part '
+            'that was tracked. ATE: RMSE in metres after SE(3) '
             'alignment; 4-DoF: yaw + translation only.', '']
     titles = {'final': 'Final trajectory (after the last optimization)',
               'online': 'Live pose, loop closure included',

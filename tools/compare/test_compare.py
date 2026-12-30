@@ -13,6 +13,8 @@ import sys
 import tempfile
 import unittest
 
+import numpy as np  # noqa: E402
+
 if os.path.exists('/opt/evo/bin/python') and sys.executable != '/opt/evo/bin/python':
     os.execv('/opt/evo/bin/python', ['/opt/evo/bin/python', *sys.argv])
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -99,6 +101,10 @@ class CompareTest(unittest.TestCase):
     def test_partial_run_is_not_ok(self):
         row = self.run_with(tum(range(N // 2)))
         self.assertEqual(row['final']['status'], 'partial')
+        text, median = cs.cell([row], 'final', 'ate_m')
+        self.assertIn('partial', text)
+        self.assertIn('50%', text)
+        self.assertIsNone(median)  # never part of a mean
 
     def test_failures_stay_visible(self):
         good = self.run_with(tum(range(N)))
@@ -115,8 +121,14 @@ class CompareTest(unittest.TestCase):
     def test_live_log_scores_one_world_frame(self):
         """Before IMU initialization and in another map the world differs: not scored together."""
         def row(i, map_id, initialized, shift):
-            p = pose(i)
-            return ','.join(map(str, [T0 + i * STEP, map_id, initialized, 2, p[0] + shift, *p[1:]]))
+            """Halfway, the world turns by 90° about z and moves 4 m, camera and anchor alike."""
+            p, anchor = pose(i), (1.0, 2.0, 0.5, 0.0, 0.0, 0.0, 1.0)
+            if i > N // 2:
+                turn = np.array([0, 0, math.sqrt(0.5), math.sqrt(0.5)])
+                p, anchor = (tuple(cs.rotation(turn) @ np.array(x[:3]) + [4, 0, 0])
+                             + tuple(cs.multiply(turn, np.array(x[3:]))) for x in (p, anchor))
+            return ','.join(map(str, [T0 + i * STEP, map_id, initialized, 2, p[0] + shift, *p[1:],
+                                      *anchor]))
         log = ['#header'] + [row(i, 0, 0, 5.0) for i in range(10)] + \
               [row(i, 0, 1, 0.0) for i in range(10, N - 5)] + \
               [row(i, 1, 1, 9.0) for i in range(N - 5, N)]
@@ -125,6 +137,8 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(result['maps'], 2)
         self.assertEqual(result['status'], 'ok')
         self.assertLess(result['ate_m'], 1e-3)
+        self.assertLess(result['ate4_m'], 1e-3)
+        self.assertLess(result['drift_5m_percent'], 0.1)  # orientations turned back as well
         self.assertAlmostEqual(result['first_after_s'], 0.5, places=3)
 
 
