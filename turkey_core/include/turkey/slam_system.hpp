@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <map>
 #include <memory>
 #include <optional>
 
@@ -49,6 +50,12 @@ class SlamSystem {
   explicit SlamSystem(const Config& config);
 
   void addImu(const ImuSample& sample) { odometry_.addImu(sample); }
+
+  /// Hardware depth for the frame at time t (CV_16UC1 mm, registered to the rectified left
+  /// image; see sensors/depth_image.hpp). Before or after that frame (the camera publishes depth
+  /// a little after the IR pair): it goes to loop closure if the frame is a map keyframe
+  /// (MappingConfig::depth_source).
+  void addDepth(double t, const cv::Mat& depth);
 
   /// As VisualInertialOdometry::addStereo, plus loop closure on keyframes.
   std::optional<Output> addStereo(double t, const cv::Mat& left, const cv::Mat& right,
@@ -93,6 +100,8 @@ class SlamSystem {
   double last_map_t_ = 0.0;
   int skipped_keyframes_ = 0;
   int span_ = 1;  ///< estimator keyframes since the last map keyframe (incl. this one)
+  std::map<int64_t, cv::Mat> depth_;    ///< addDepth() for frames not yet collected [ns]
+  std::map<int64_t, int> keyframe_at_;  ///< recent map keyframes handed over without depth
 };
 
 }  // namespace turkey

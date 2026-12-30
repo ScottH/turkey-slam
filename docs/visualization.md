@@ -43,6 +43,48 @@ seconds and a few MB for a 300 m office map (1413 keyframes, 133 k voxels: 8 s, 
 Everything is logged once at the time of the map's newest keyframe. Stale keyframes, whose view
 changed, keep their pose but show no points.
 
+## A coloured 3-D map (mesh / point cloud)
+
+`tools/build_color_map.py` turns a finished run and its recording into a dense, coloured mesh and
+point cloud to walk through: every depth image placed at its final, loop-corrected pose and fused
+into a TSDF (Open3D). It runs after the session, offline (office2, 2 min walk: 77 s on the
+laptop, 21 s of it fusing 415 frames).
+
+```bash
+export TURKEY_DATA_DIR=~/code/turkey_slam/data
+# 1. the run (any mode; deterministic shown): the node writes estimate.tum, keyframes_map.tum
+docker compose run --rm slam --bag /data/bags/office2_loop_20261217_022539 \
+  config_file:=/ws/src/turkey_slam/turkey_ros/config/gemini_335lg.yaml \
+  calibration:=camera_info deterministic:=true output_dir:=/data/results/office2
+# 2. the map (Open3D lives in its own venv in the dev image)
+docker compose run --rm shell bash -c "source /opt/ros/jazzy/setup.bash && \
+  /opt/open3d/bin/python /ws/src/turkey_slam/tools/build_color_map.py \
+  /data/results/office2 /data/bags/office2_loop_20261217_022539"
+```
+
+It writes to `<output_dir>/color_map/`:
+
+| File | Open with |
+|---|---|
+| `color_mesh.ply` | MeshLab, CloudCompare, Blender, the Open3D viewer: the full-resolution mesh (2 cm voxels) |
+| `color_cloud.ply` | the same, as a coloured point cloud (the mesh's vertices) |
+| `color_map_mcap/*.mcap` | Foxglove (**Open local file**, import **`tools/foxglove/turkey_color_map_layout.json`**): `/map/color_mesh` (triangle-list marker, decimated to 600 k triangles) and `/map/color_cloud` (PointCloud2, 3 cm) in frame `map` |
+| `color_map.json` | frame and mesh counts, timing |
+
+Colour comes from the left IR image (grey) by default, which every recording has. With a colour
+stream (capture `record_color:=true`, [capture guide](hardware/capture_guide.md)) add `--color`:
+each depth pixel takes the colour camera's pixel that sees it, with the colour camera's own
+calibration and its pose at the colour frame's time.
+
+![office2, IR-grey coloured point cloud](images/office2_color_map.jpg)
+
+What makes it clean: frames are taken by motion (every 10 cm / 5°) and none while turning faster
+than 60 °/s (blur); depth beyond 4 m is ignored (stereo depth error grows with z²); depth pixels
+at a jump of more than 4 % of their depth are dropped (`--edge-jump`: the "flying pixels" that
+mix foreground and background and draw streaks behind every edge); mesh pieces under 2000
+triangles are removed (`--min-fragment`). Glass, black and shiny surfaces still leave holes or
+spray: the camera's depth has nothing there.
+
 ## Live
 
 ```bash

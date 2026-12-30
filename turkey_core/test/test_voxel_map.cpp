@@ -13,6 +13,8 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <set>
 #include <tuple>
@@ -357,6 +359,52 @@ TEST_F(VoxelMapTest, SlicedRebuildEqualsBlockingRebuildAndKeepsServing) {
   for (const auto& v : blocking.occupiedVoxels()) a.insert(key(v));
   for (const auto& v : sliced.occupiedVoxels()) b.insert(key(v));
   EXPECT_EQ(a, b);
+}
+
+// The rebuild re-integrates scans on all cores, block by block (voxel_map.cpp, rebuildScans()).
+// It must produce exactly the map that integrating the same scans one by one at the corrected
+// poses produces: the saved octrees are compared byte for byte. The points are given on the
+// millimetre grid the stored scans use, one per half voxel, so both maps see the same points.
+TEST_F(VoxelMapTest, ParallelRebuildEqualsSerialIntegration) {
+  constexpr int kScans = 50;  // = the maintenance period: both maps end pruned
+  VoxelMap rebuilt(config_), serial(config_);
+  std::vector<std::pair<int, gtsam::Pose3>> truth;
+  for (int i = 0; i < kScans; ++i) {
+    const gtsam::Pose3 pose =
+        cameraAt(-0.4 + 0.2 * (i % 5)) *
+        gtsam::Pose3(gtsam::Rot3::Yaw(0.04 * (i % 7)), gtsam::Point3(0.0, 0.0, 0.02 * i));
+    std::vector<cv::Point3f> points;
+    for (const auto& p : VoxelMap::reduceCloud(scan(pose, i < 25), config_.voxel_size_m)) {
+      const auto mm = [](float v) { return static_cast<float>(std::lround(v * 1000.0f)) * 1e-3f; };
+      points.emplace_back(mm(p.x), mm(p.y), mm(p.z));
+    }
+    points = VoxelMap::reduceCloud(points, 0.5 * config_.voxel_size_m);
+    const gtsam::Pose3 wrong =
+        pose * gtsam::Pose3(gtsam::Rot3::Roll(0.03 * (i % 3)), gtsam::Point3(0.0, 0.1, 0.2));
+    rebuilt.integrate(i * 0.2, i % 2 ? wrong : pose, points, i);
+    serial.integrate(i * 0.2, pose, points, i);
+    truth.emplace_back(i, pose);
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  rebuilt.rebuild(truth);
+  std::printf(
+      "[parallel rebuild] %d scans in %.1f ms, %zu nodes\n", kScans,
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+      rebuilt.treeNodes());
+  EXPECT_EQ(rebuilt.treeNodes(), serial.treeNodes());
+  const auto base = fs::temp_directory_path() / ("turkey_rebuild_" + std::to_string(::getpid()));
+  rebuilt.save(base.string() + "_a.ot");
+  serial.save(base.string() + "_b.ot");
+  auto bytes = [](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  const std::string a = bytes(base.string() + "_a.ot"), b = bytes(base.string() + "_b.ot");
+  EXPECT_GT(a.size(), 1000u);
+  EXPECT_TRUE(a == b) << "rebuilt octree differs from serial integration (" << a.size() << " vs "
+                      << b.size() << " bytes)";
+  fs::remove(base.string() + "_a.ot");
+  fs::remove(base.string() + "_b.ot");
 }
 
 TEST(VoxelMap, DepthFromDisparityIsCorrectAndDropsFlyingPixels) {

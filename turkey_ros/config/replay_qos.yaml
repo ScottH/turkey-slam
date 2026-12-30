@@ -42,3 +42,15 @@
   depth: 200
   reliability: reliable
   durability: transient_local
+# Hardware depth (mapping.depth_source: camera): as deep as the IR images, or the player
+# overwrites unsent depth images under load and keyframes fall back to stereo matching.
+/camera/depth/image_raw:
+  history: keep_last
+  depth: 200
+  reliability: reliable
+  durability: transient_local
+/camera/depth/camera_info:
+  history: keep_last
+  depth: 200
+  reliability: reliable
+  durability: transient_local

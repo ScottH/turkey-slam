@@ -26,6 +26,7 @@
 
 #include "turkey/config.hpp"
 #include "turkey/loop/loop_closer.hpp"
+#include "turkey/mapping/map_filter.hpp"
 #include "turkey/mapping/voxel_map.hpp"
 
 namespace turkey_ros {
@@ -62,6 +63,14 @@ visualization_msgs::msg::MarkerArray changeMarkers(const builtin_interfaces::msg
                                                    const std::string& frame,
                                                    const std::vector<turkey::ChangeEvent>& events,
                                                    double voxel_size, uint64_t& next_id);
+
+/// M12: exclusion zones as orange outlines on the floor, and the floor / height band limits as
+/// translucent planes over the map's extent (x0, y0, x1, y1).
+visualization_msgs::msg::MarkerArray zoneMarkers(const builtin_interfaces::msg::Time& stamp,
+                                                 const std::string& frame,
+                                                 const std::vector<turkey::Zone>& zones,
+                                                 std::optional<double> floor, double band_min,
+                                                 double band_max, const Eigen::Vector4d& extent);
 
 /// Pose graph: keyframes as spheres, loop closures as magenta lines.
 visualization_msgs::msg::MarkerArray poseGraphMarkers(const builtin_interfaces::msg::Time& stamp,

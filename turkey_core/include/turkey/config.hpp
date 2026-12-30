@@ -265,6 +265,12 @@ struct MappingConfig {
   /// map-point changes or rebuilds, and the map cannot be saved. (Loops within the session still
   /// correct its drift where it leaves the map.) Without a loaded map this has no effect.
   bool localization_only = false;
+  /// Where the mapping back end (persistence observations, voxel integration) gets dense depth:
+  /// "stereo" = Turkey's own semi-global matching on the IR pair; "camera" = the camera's
+  /// hardware depth (ROS node: /camera/depth/image_raw), which costs nothing on the host. Used
+  /// only where it lies pixel for pixel on the rectified left image (calibration from
+  /// camera_info); keyframes without a depth image fall back to stereo.
+  std::string depth_source = "stereo";
   // Dense voxel map (M8, theory ch. 10). Probabilities are OctoMap's defaults [Hornung13].
   bool voxel_enable = true;
   double voxel_size_m = 0.05;
@@ -328,6 +334,19 @@ struct MappingConfig {
   std::string map_path;           ///< map to load at start-up (empty → none)
   /// Localize in the loaded map without changing it (true), or let this session refine it.
   bool fix_loaded_map = true;
+
+  // Long-term operation in changing spaces (M12, turkey/mapping/map_filter.hpp). Map points may
+  // anchor loop closures / relocalizations, and are kept in the stored map, only inside the
+  // HEIGHT BAND above the floor and outside EXCLUSION ZONES.
+  bool band_enable = false;
+  double band_min_height_m = 1.83;  ///< 6 ft: people, carts and pallet stacks stay below
+  double band_max_height_m = std::numeric_limits<double>::infinity();  ///< upper limit
+  /// Floor height in the map frame [m]. NaN: estimated (voxel map if enabled, else the map's
+  /// own points), refreshed every few seconds. On a robot: the known mount height below the
+  /// first base pose.
+  double floor_z = std::numeric_limits<double>::quiet_NaN();
+  /// Exclusion zones file. Empty: `<map>.zones.yaml` next to a loaded map, if it exists.
+  std::string zones_path;
 };
 
 /// The complete configuration.
@@ -351,6 +370,13 @@ Config loadConfig(const std::string& yaml_path);
 
 /// Same as loadConfig, but from a YAML string (handy for tests).
 Config loadConfigFromString(const std::string& yaml_text);
+
+/// loadConfig with overrides "section.key=value" (value parsed as YAML), applied to the file's
+/// YAML before parsing, so they are validated and checked for typos like the file itself
+/// (`run_vio --set`, the same syntax as tools/regression_report.py --set).
+Config loadConfig(const std::string& yaml_path, const std::vector<std::string>& overrides);
+Config loadConfigFromString(const std::string& yaml_text,
+                            const std::vector<std::string>& overrides);
 
 /// Serialize a configuration back to YAML (used to record the exact settings of every run).
 std::string toYaml(const Config& config);

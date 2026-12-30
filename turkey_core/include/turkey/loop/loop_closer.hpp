@@ -55,6 +55,7 @@
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -73,6 +74,7 @@
 #include "turkey/loop/keyframe_features.hpp"
 #include "turkey/loop/place_recognizer.hpp"
 #include "turkey/map/keyframe_map.hpp"
+#include "turkey/mapping/map_filter.hpp"
 #include "turkey/mapping/persistence_observer.hpp"
 #include "turkey/mapping/voxel_map.hpp"
 #include "turkey/sensors/stereo_rig.hpp"
@@ -93,6 +95,9 @@ struct KeyframeInput {
   double t = 0.0;
   gtsam::Pose3 T_odom_body;  ///< odometry estimate of the body pose
   cv::Mat left, right;       ///< raw 8-bit images
+  /// Optional hardware depth registered to the rectified left image (CV_16UC1 mm): replaces
+  /// stereo matching for persistence and voxels (MappingConfig::depth_source, sensors/depth_image)
+  cv::Mat depth;
   /// Estimator keyframes since the previous keyframe given here (1: none skipped). With map
   /// keyframes by motion (LoopClosureConfig::map_keyframe_*) one odometry edge stands for
   /// `odometry_span` estimator steps, so its sigmas grow by √span, as chaining them would.
@@ -183,6 +188,7 @@ class LoopCloser {
   struct MapPoint {
     gtsam::Point3 p;
     float persistence;
+    MapFilter::Verdict verdict = MapFilter::Verdict::kKeep;  ///< M12 height band / zones
   };
   std::vector<MapPoint> mapPoints() const;
 
@@ -220,8 +226,27 @@ class LoopCloser {
   /// failure).
   /// `covariance` (optional): of the BODY-frame relative pose T_mb_qb, 6×6 [rotation,
   /// translation] in GTSAM's tangent space, from the PnP inliers (see LoopClosureConfig).
+  /// `T_map_matchcam` (optional): the match camera's pose in the map; with it, only points the
+  /// map filter keeps (height band, outside exclusion zones; M12) may anchor the PnP.
   int verify(const KeyframeFeatures& match, const KeyframeFeatures& query,
-             gtsam::Pose3* T_matchcam_querycam, gtsam::Matrix6* covariance = nullptr) const;
+             gtsam::Pose3* T_matchcam_querycam, gtsam::Matrix6* covariance = nullptr,
+             const gtsam::Pose3* T_map_matchcam = nullptr) const;
+
+  // --- long-term operation in changing spaces (M12) ---------------------------------------------
+  const MapFilter& mapFilter() const { return filter_; }
+  /// Hardware depth for keyframe `id` that arrived after the keyframe was handed over (the
+  /// camera publishes depth a little after the IR pair). Used if it is there by the time the
+  /// keyframe's dense disparity is computed (loop-closure / voxel thread); thread-safe.
+  void attachDepth(int id, const cv::Mat& depth);
+  /// Dense depth used so far: from the camera's depth image / from stereo matching (scans and
+  /// persistence observations; each keyframe computes it at most once per thread).
+  void depthSourceCounts(int* camera, int* stereo) const {
+    *camera = depth_from_camera_.load();
+    *stereo = depth_from_stereo_.load();
+  }
+  void setZones(std::vector<Zone> zones);
+  /// Per keyframe (in the map): share of its 3-D points the height band / zones keep.
+  std::vector<double> keepRatios() const;
 
   /// Adds a loop constraint between two known keyframes and re-optimizes (also used by tests).
   /// Returns false if the pose graph rejected it as inconsistent (see loop_max_chi2).
@@ -267,6 +292,8 @@ class LoopCloser {
   /// Advances a sliced voxel rebuild by voxel_rebuild_scans_per_keyframe scans (per keyframe).
   void stepVoxelRebuild();
   void refreshMapPoints(double t);
+  /// Re-estimates the floor (voxel map, else the map's points) every few seconds (M12).
+  void updateFloor(double t);
   void addOdometryNode(const Record& record);
   MapEdge odometryEdge(const Record& from, const Record& to) const;
   /// Relocalization step for a verified candidate in the loaded map (see class comment).
@@ -285,6 +312,15 @@ class LoopCloser {
   mutable std::mutex voxel_mutex_;  ///< guards voxels_, events_, rebuilds_
   std::vector<ChangeEvent> events_;
   int rebuilds_ = 0;
+  std::atomic<int> depth_from_camera_{0}, depth_from_stereo_{0};
+  /// Dense disparity of a keyframe for the mapping back end: from its depth image if it has one
+  /// (and depth_source is "camera"), else stereo matching.
+  cv::Mat denseDisparity(int id, const cv::Mat& left, const cv::Mat& right, cv::Mat depth);
+  std::mutex attached_depth_mutex_;
+  std::map<int, cv::Mat> attached_depth_;  ///< attachDepth(), newest 64 keyframes
+  MapFilter filter_;                       ///< M12; floor and zones change, guarded by state_mutex_
+  double last_floor_t_ = -1e18;
+  std::vector<double> keep_ratios_;  ///< guarded by state_mutex_
   double last_rebuild_s_ = 0.0;
   std::chrono::steady_clock::time_point rebuild_started_;
   std::vector<double> integration_ms_;           ///< guarded by voxel_mutex_
@@ -337,12 +373,16 @@ class LoopCloser {
   struct VoxelJob {
     int id = -1;
     double t = 0.0;
-    cv::Mat left, right;
+    cv::Mat left, right, depth;
   };
   std::mutex voxel_queue_mutex_;
   std::deque<VoxelJob> voxel_queue_;
   std::condition_variable voxel_cv_, voxel_idle_cv_;
   bool voxel_busy_ = false, voxel_stop_ = false;
+  /// finalizeVoxels() is finishing the rebuild itself, in parallel batches: the voxel thread takes
+  /// no idle slices meanwhile (it re-took the voxel lock after every one-scan slice, and the final
+  /// rebuild waited for all of them: 26 s on the big office loop).
+  bool voxel_hold_ = false;
   std::thread voxel_worker_;
   /// Voxel-thread time per keyframe id (merged into keyframeTimings()), and rebuild time spent
   /// while it had no scan to integrate; guarded by state_mutex_.

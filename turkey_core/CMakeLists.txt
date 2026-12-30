@@ -60,6 +60,8 @@ add_library(turkey_core
   src/imu.cpp
   src/keyframe_covariance.cpp
   src/keyframe_map.cpp
+  src/map_filter.cpp
+  src/depth_image.cpp
   src/loop_closer.cpp
   src/odometry.cpp
   src/persistence_filter.cpp
@@ -104,6 +106,8 @@ add_executable(run_vio apps/run_vio.cpp)
 target_link_libraries(run_vio PRIVATE turkey_core)
 add_executable(train_vocabulary apps/train_vocabulary.cpp)
 target_link_libraries(train_vocabulary PRIVATE turkey_core)
+add_executable(turkey_zones apps/turkey_zones.cpp)
+target_link_libraries(turkey_zones PRIVATE turkey_core)
 
 # Optional: Foxglove visualization (live WebSocket + MCAP). Built when the Foxglove SDK is found
 # (the dev image ships it in /opt/foxglove-sdk); turkey_core itself never depends on it.
@@ -146,6 +150,8 @@ if(TURKEY_BUILD_TESTS)
     test_lifelong
     test_loop_closure
     test_odometry
+    test_map_filter
+    test_depth_image
     test_persistence
     test_stereo_rig
     test_vio_estimator
@@ -172,7 +178,7 @@ install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/generated/ DESTINATION include)
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 install(TARGETS turkey_core EXPORT turkey_coreTargets
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-install(TARGETS turkey_info run_frontend run_vio train_vocabulary RUNTIME DESTINATION lib/${PROJECT_NAME})
+install(TARGETS turkey_info run_frontend run_vio train_vocabulary turkey_zones RUNTIME DESTINATION lib/${PROJECT_NAME})
 
 if(ament_cmake_FOUND)
   ament_export_targets(turkey_coreTargets HAS_LIBRARY_TARGET)

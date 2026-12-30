@@ -302,6 +302,7 @@ void visit(V& v, LoopClosureConfig& c) {
 template <class V>
 void visit(V& v, MappingConfig& c) {
   v.field("localization_only", c.localization_only);
+  v.field("depth_source", c.depth_source);
   v.field("voxel_size_m", c.voxel_size_m);
   v.field("max_integration_range_m", c.max_integration_range_m);
   v.field("grid_min_height_m", c.grid_min_height_m);
@@ -346,6 +347,11 @@ void visit(V& v, MappingConfig& c) {
   v.field("voxel_rebuild_rotation_deg", c.voxel_rebuild_rotation_deg);
   v.field("voxel_rebuild_scans_per_keyframe", c.voxel_rebuild_scans_per_keyframe);
   v.field("fix_loaded_map", c.fix_loaded_map);
+  v.field("band_enable", c.band_enable);
+  v.field("band_min_height_m", c.band_min_height_m);
+  v.field("band_max_height_m", c.band_max_height_m);
+  v.field("floor_z", c.floor_z);
+  v.field("zones_path", c.zones_path);
 }
 
 template <class V>
@@ -489,6 +495,10 @@ std::vector<std::string> Config::validate() const {
         "§8.1); enable standstill handling");
   }
   require(mapping.voxel_size_m > 0.005, "mapping.voxel_size_m must be > 5 mm");
+  require(mapping.depth_source == "stereo" || mapping.depth_source == "camera",
+          "mapping.depth_source must be 'stereo' or 'camera'");
+  require(mapping.band_max_height_m > mapping.band_min_height_m,
+          "mapping.band_max_height_m must be above band_min_height_m");
   require(mapping.grid_max_height_m > mapping.grid_min_height_m,
           "mapping.grid_max_height_m must exceed grid_min_height_m");
   auto is_prob = [](double x) { return x > 0.0 && x < 1.0; };
@@ -520,6 +530,55 @@ Config loadConfigFromString(const std::string& yaml_text) {
   } catch (const YAML::Exception& e) {
     throw ConfigError(std::string("YAML error: ") + e.what());
   }
+  return parseRoot(root);
+}
+
+namespace {
+
+void applyOverrides(YAML::Node& root, const std::vector<std::string>& overrides) {
+  if (!root || root.IsNull()) root = YAML::Node(YAML::NodeType::Map);
+  for (const std::string& o : overrides) {
+    const auto eq = o.find('=');
+    const auto dot = o.find('.');
+    if (eq == std::string::npos || dot == std::string::npos || dot == 0 || dot + 1 >= eq ||
+        eq + 1 > o.size()) {
+      throw ConfigError("override '" + o + "' must look like section.key=value");
+    }
+    const std::string section = o.substr(0, dot), key = o.substr(dot + 1, eq - dot - 1);
+    YAML::Node value;
+    try {
+      value = YAML::Load(o.substr(eq + 1));
+    } catch (const YAML::Exception& e) {
+      throw ConfigError("override '" + o + "': " + e.what());
+    }
+    root[section][key] = value;
+  }
+}
+
+}  // namespace
+
+Config loadConfig(const std::string& yaml_path, const std::vector<std::string>& overrides) {
+  YAML::Node root;
+  try {
+    root = YAML::LoadFile(yaml_path);
+  } catch (const YAML::BadFile&) {
+    throw ConfigError("cannot open configuration file '" + yaml_path + "'");
+  } catch (const YAML::Exception& e) {
+    throw ConfigError("YAML error in '" + yaml_path + "': " + e.what());
+  }
+  applyOverrides(root, overrides);
+  return parseRoot(root);
+}
+
+Config loadConfigFromString(const std::string& yaml_text,
+                            const std::vector<std::string>& overrides) {
+  YAML::Node root;
+  try {
+    root = YAML::Load(yaml_text);
+  } catch (const YAML::Exception& e) {
+    throw ConfigError(std::string("YAML error: ") + e.what());
+  }
+  applyOverrides(root, overrides);
   return parseRoot(root);
 }
 

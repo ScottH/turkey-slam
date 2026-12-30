@@ -207,6 +207,41 @@ Its final errors against [its paper](https://arxiv.org/abs/2007.11898) (*late*: 
 RTAB-Map's own dataset tool gives 0.042 m on MH_01, our runner 0.036 m on the same data. Two
 adaptations: its fisheye rectification gives blank images on TUM-VI, so the runner rectifies those
 itself; and the runner also corrects the small rotation that rectification adds to the camera pose.
+## M12: height band, cost per band height (added 2026-12-30)
+
+`tools/band_report.py --heights 1.83 1.2 0.6` on the 12 benchmark sequences (one start each),
+floor detected from the map. The band only decides which points anchor loops and enter the stored
+map; the VIO is untouched.
+
+| Sequence | floor [m] | loops / ATE (no band) | keep ≥1.83 m (p10) | loops / ATE ≥1.83 m | keep ≥1.2 m (p10) | loops / ATE ≥1.2 m | keep ≥0.6 m (p10) | loops / ATE ≥0.6 m |
+|---|---|---|---|---|---|---|---|---|
+| euroc_MH_01_easy | -0.30 | 52 / 0.030 | 0 % (0 %) | 0 / 0.055 | 2 % (0 %) | 0 / 0.055 | 7 % (0 %) | 8 / 0.057 |
+| euroc_MH_02_easy | 0.90 | 30 / 0.026 | 3 % (0 %) | 1 / 0.083 | 7 % (0 %) | 1 / 0.066 | 13 % (0 %) | 9 / 0.044 |
+| euroc_MH_03_medium | -1.75 | 67 / 0.037 | 16 % (0 %) | 9 / 0.057 | 29 % (0 %) | 22 / 0.053 | 40 % (2 %) | 36 / 0.057 |
+| euroc_MH_04_difficult | -1.15 | 28 / 0.072 | 30 % (0 %) | 6 / 0.075 | 42 % (2 %) | 6 / 0.083 | 50 % (4 %) | 7 / 0.079 |
+| euroc_MH_05_difficult | -1.00 | 31 / 0.070 | 31 % (0 %) | 13 / 0.100 | 42 % (2 %) | 13 / 0.100 | 52 % (4 %) | 16 / 0.105 |
+| euroc_V1_02_medium | -0.95 | 27 / 0.023 | 4 % (0 %) | 0 / 0.069 | 18 % (0 %) | 0 / 0.069 | 43 % (3 %) | 11 / 0.032 |
+| tumvi_room1 | -1.10 | 139 / 0.021 | 27 % (11 %) | 31 / 0.030 | 59 % (33 %) | 112 / 0.024 | 87 % (67 %) | 137 / 0.021 |
+| tumvi_room2 | -1.10 | 149 / 0.020 | 24 % (10 %) | 42 / 0.033 | 61 % (36 %) | 138 / 0.028 | 89 % (69 %) | 145 / 0.024 |
+| tumvi_room3 | -1.10 | 156 / 0.013 | 20 % (5 %) | 28 / 0.036 | 56 % (33 %) | 109 / 0.018 | 93 % (80 %) | 152 / 0.013 |
+| tumvi_room4 | -1.15 | 50 / 0.020 | 29 % (5 %) | 5 / 0.068 | 60 % (27 %) | 28 / 0.032 | 88 % (66 %) | 45 / 0.020 |
+| tumvi_room5 | -1.20 | 142 / 0.015 | 30 % (12 %) | 27 / 0.027 | 61 % (33 %) | 99 / 0.018 | 90 % (72 %) | 135 / 0.016 |
+| tumvi_room6 | -1.20 | 107 / 0.014 | 30 % (16 %) | 16 / 0.027 | 59 % (38 %) | 77 / 0.016 | 87 % (74 %) | 100 / 0.015 |
+
+keep: share of a keyframe's 3-D points inside the band (mean; p10 = the worst 10 % of keyframes).
+Loops: closures anchored on band points only. ATE: SLAM final [m]. Floor: detected, in each
+run's own map frame (the start pose), so not comparable between sequences.
+
+* **TUM-VI** (hand-held at ~1.5 m, low rooms): from 0.6 m the band costs nothing; from 1.2 m it
+  keeps ~60 % of the points and loses ~25 % of the loops for +0.5 cm; the 1.83 m default keeps
+  ~27 % and loses ~80 % of the loops (ATE 1.7 → 3.7 cm, room4 6.8 cm).
+* **EuRoC** (a drone looking forward in a large hall): most points with stereo depth are low and
+  close. At 1.83 m the worst 10 % of keyframes keep **nothing**, MH_01 and V1_02 close no loop
+  even from 1.2 m, and ATE grows from 2–4 to 5–8 cm. Before the empty-anchor guard these runs
+  crashed in OpenCV's matcher.
+* **Conclusion:** the band is a per-site decision. Run the report (keep p10) on a recording of the
+  site; on a ground robot, tilt the camera up or lower the band until the worst keyframes keep a
+  usable share. `mapping.band_enable` stays off by default.
 
 ## M8: sliced voxel rebuild (added 2026-12-01)
 

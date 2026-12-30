@@ -33,7 +33,7 @@ this file tracks *what is done* and *what is next*.
 | M9 | ROS 2 node & Nav2 integration | 🟡 node built, replay = offline runner (CI); live camera + robot (F1/F2) pending |
 | M10 | Benchmarking, tuning, Jetson performance | ⬜ |
 | M11 | Tutorial chapters per module | 🟡 chapters M1–M10 + reproduce walkthrough; exercises with solutions open |
-| M12 | Long-term operation in changing spaces: height-band filter, exclusion zones | ⬜ |
+| M12 | Long-term operation in changing spaces: height-band filter, exclusion zones | 🟡 band + floor detection + zones + zone proposals; D19/D20 validation open |
 | M13 | Ground-robot motion: wheel odometry, standstill, degenerate motion | ⬜ |
 | M14 | Benchmark alternative SLAM packages (RTAB-Map, ORB-SLAM3, …) on the same data | 🟡 harness, RTAB-Map and ORB-SLAM3; four packages and held-out data open |
 | v1.0 | [Definition of "solid"](#definition-of-solid-v10-release-criteria) met | ⬜ |
@@ -505,7 +505,8 @@ aliasing: repetitive corridors/aisles).
 - [x] `tools/lifelong_report.py`: session chains (relocalization, consistency, map size, false
       prunes)
 - [ ] Investigate room6's 1.47 % false prunes (vs. ≤ 0.14 % elsewhere)
-- [ ] Use the camera's own depth stream when available (Gemini 335Lg) instead of SGBM
+- [x] Use the camera's own depth stream when available (Gemini 335Lg) instead of SGBM
+      (`mapping.depth_source: camera`, PR #44; performance.md §14)
 - [ ] **Experience-based growth**: add keyframes where a mapped area relocalizes weakly (few PnP
       inliers, slow) even without geometric change, e.g. lighting; link sessions that do not
       match directly through one that matches both (📖 HB §15.3.1.1, p. 433)
@@ -583,22 +584,25 @@ aliasing: repetitive corridors/aisles).
       large sites; needs change detection across submaps
 
 **Colour 3D maps (RGB + depth, optional)**
-- [ ] **RGB and depth capture as an option**: `capture.launch.py` / `gemini_335lg.launch.py`
+- [x] **RGB and depth capture as an option** (depth is recorded by default; colour with
+      `record_color:=true`, `color_resolution`, `color_fps`, `color_format`): `capture.launch.py` / `gemini_335lg.launch.py`
       arguments (`color:=true`, `depth:=true`, resolution and rate) that record the Gemini's
       colour stream and its hardware depth (+ `camera_info` and the colour/depth extrinsics from
       the camera's TF) next to IR + IMU. Off by default (bag size, USB bandwidth, CPU); check
       that IR + IMU timing and the dropped-frame count do not suffer with them on. The node
       accepts but does not need them; SLAM keeps running on IR stereo.
-- [ ] **Colour map builder** (`turkey_color_map`, offline): from a saved map's **loop-corrected
+- [x] **Colour map builder** (`tools/build_color_map.py`, offline; visualization.md): from a saved map's **loop-corrected
       keyframe poses** plus the recording, fuse depth (hardware depth, or SGBM from IR stereo)
       with colour (RGB, or the IR image as grey when there is no colour) into a coloured 3D map:
       TSDF fusion on an established library (Open3D `ScalableTSDFVolume`, or nvblox on the
       Jetson) → coloured point cloud and mesh (PLY). Colour frames are not synchronized with the
       IR keyframes: interpolate the pose at each colour timestamp (keyframes + VIO poses), apply
       `T_body_color`, skip frames with fast rotation (motion blur)
-- [ ] Foxglove: the coloured cloud / mesh in `turkey_map_view` (`/map/color_cloud`) and a
-      lower-resolution live preview from the node; layout + docs
-- [ ] Verify: colour-to-geometry alignment on an office loop (edges of doors, posters within
+- [x] Foxglove: the builder writes an MCAP (`/map/color_mesh`, `/map/color_cloud`) +
+      `turkey_color_map_layout.json` + docs
+- [ ] Foxglove: a lower-resolution live preview from the node
+- [ ] Verify (needs a recording with `record_color:=true`; IR-grey office2 done: 77 s, 2.4 M
+      triangles): colour-to-geometry alignment on an office loop (edges of doors, posters within
       ~1–2 voxels), colour/depth extrinsics and time offset checked (or estimated), build time
       and size for the big office map; compare hardware vs SGBM depth
 
@@ -637,16 +641,19 @@ map and change regions). Ships after M8; feature A's front-end part can land wit
 
 ### Feature A — Ignore moving objects and everything below a height band
 
-Default band: **keep only points ≥ 1.83 m (6 ft) above the floor**; configurable, e.g.
-`map_filter.min_height_m`. People, carts, forklifts and pallet stacks live below it.
+Default band: **keep only points ≥ 1.83 m (6 ft) above the floor**, optionally also below an
+upper limit (`mapping.band_min_height_m`, `mapping.band_max_height_m`, off by default:
+`mapping.band_enable`). People, carts, forklifts and pallet stacks live below it.
 
 **Build**
-- [ ] Floor reference in the map frame: gravity from the VIO (z is already gravity-aligned) plus
-      the floor height, from the robot's `base_link` (M9: camera mount height) or from a floor-plane
-      fit (RANSAC on low stereo points) when running hand-held
-- [ ] Height filter on **map points**, used for the stored map, relocalization and loop
-      closure: points below the band are not stored as map landmarks, and their ORB features are
-      left out of the BoW descriptor and PnP verification
+- [x] Floor reference in the map frame: gravity-aligned z from the VIO; the floor height is
+      configured (`mapping.floor_z`) or **detected** from the map's own points / voxels (median of
+      the lowest dense slab of a z histogram, refreshed every 5 s, stored in the map file)
+- [ ] Floor from the robot's `base_link` (M9: camera mount height) as a prior for the detection
+- [x] Height filter on **map points**, used for the stored map, relocalization and loop
+      closure: points outside the band are not stored as map landmarks (so they leave place
+      recognition of later sessions) and never anchor PnP verification
+- [ ] Leave them out of the *running* session's BoW query too
 - [ ] Separate, softer setting for **odometry** (VIO). Short-term tracking still benefits from
       static low features, so by default these are only down-weighted, not removed. Removing
       them all would starve a forward-looking camera mounted below 1.8 m (see the risk below)
@@ -656,12 +663,16 @@ Default band: **keep only points ≥ 1.83 m (6 ft) above the floor**; configurab
 - [ ] Optional height-band and semantic class lists: `ignore_classes: [person, forklift, pallet]`,
       applied to the **stored map** only, and only where the class conflicts with the map; the
       odometry uses masks as soft evidence (M4) (📖 HB §16.3.1, p. 472)
-- [ ] Foxglove: map points coloured kept / below band / dynamic; the band drawn as a plane
+- [x] Foxglove: `/map/filtered_points` (reason: below / above band, in zone), `/map/band` (floor
+      and band planes, zone outlines); ROS `~/map_points_filtered`, `~/zones`; both layouts
 
 **Verify**
-- [ ] Synthetic: random points with known heights → exact split at the threshold, under
-      arbitrary camera tilt (gravity from the estimator, not from the camera axis)
-- [ ] Floor-plane fit: < 2 cm height error on synthetic stereo with 30 % clutter
+- [x] Synthetic: random points with known heights → exact split at the thresholds
+      (`test_map_filter`)
+- [x] Floor estimate: < 2 cm height error on synthetic stereo-noise points with 30 % clutter
+      (exact to 1 mm in `test_map_filter`)
+- [x] Keep ratio and the cost in loops / ATE per band height on the 12 benchmark sequences
+      (`tools/band_report.py`, `docs/benchmarks.md`)
 - [ ] Ablation on D19: relocalization and ATE with the filter on vs. off (auto-generated table)
 
 **Risk / camera mounting.** A camera at ~1 m looking straight ahead sees few points above 1.8 m
@@ -672,17 +683,18 @@ of guessing.
 ### Feature B — Exclusion zones: ignore parts of the map with large object changes
 
 **Build**
-- [ ] Zone file per map (`zones.yaml`, stored and versioned with the map): named 2D polygons in
+- [x] Zone file per map (`<map>.zones.yaml` or `mapping.zones_path`): named 2D polygons in
       the map frame with an optional height range, e.g. `pallet_staging`, `loading_dock`.
       Points inside a zone are never used for localization or loop closure and never enter the
       persistent map; change detection there is reported as "expected" rather than as an anomaly
-- [ ] **Finding the zones (data-driven):** M7/M8 statistics over sessions → a per-cell
+- [x] **Finding the zones (data-driven):** M7/M8 statistics over sessions → a per-cell
       *change-frequency* heat map (appeared/disappeared events and pruned points per m² per
       session). Cells above a threshold are proposed as zones; a person approves or edits them
-- [ ] Zone editing without code: draw in Foxglove (map + heat map shown) or edit the YAML; a
-      `zones` CLI `propose` / `apply` / `show`
-- [ ] ROS 2: zones loaded with the map, reloadable at runtime (service), published as markers
-- [ ] Interaction with A: zones are absolute (all heights) unless a height range is given;
+- [x] Zone editing without code: edit the YAML; `turkey_zones propose` / `show`
+- [ ] Draw zones in Foxglove
+- [x] ROS 2: zones loaded with the map, published as latched markers (`~/zones`)
+- [ ] Reload zones at runtime (service)
+- [x] Interaction with A: zones are absolute (all heights) unless a height range is given;
       above-band points inside a zone, e.g. ceiling over a dock, can stay usable
 - [ ] Per-object change counts (M8 object clusters) feed the zone proposals
 - [ ] Time-dependent zones: change heat map split by hour / weekday (docks and staging change
@@ -694,9 +706,9 @@ of guessing.
       zones and check loop candidates in repetitive aisles (📖 HB §16.4, p. 483–487)
 
 **Verify**
-- [ ] Unit: point-in-polygon with height range, incl. concave polygons and zone edges
-- [ ] Synthetic multi-session: a region whose boxes are shuffled every session is proposed as a
-      zone after ≤ 3 sessions; static regions are never proposed
+- [x] Unit: point-in-polygon with height range, incl. concave polygons and zone edges
+- [x] Synthetic multi-session: a region whose boxes are shuffled every session is proposed as a
+      zone after ≤ 3 sessions (2 in the test); static regions are never proposed
 - [ ] Relocalization in D20 with zones on vs. off: fewer wrong or rejected matches, same or
       better success rate
 

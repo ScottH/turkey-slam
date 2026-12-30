@@ -59,6 +59,8 @@ the browser without any X11 setup.
 | `fps` | `30` | 30 Hz is the sweet spot for VIO. |
 | `imu_rate` | `200hz` | Use `500hz` or `1khz` for the IMU calibration recording. |
 | `record_depth` | `true` | Used for the dense map and change detection, never for tracking. |
+| `record_color` | `false` | The colour camera (image, `camera_info`, extrinsics in `/tf_static`), for **coloured 3-D maps** (`tools/build_color_map.py --color`). SLAM never uses it. About 10 MB/s more on disk at the defaults below. |
+| `color_resolution`, `color_fps`, `color_format` | `848x480`, `15`, `RGB` | 15 Hz is enough to colour a map (frames are fused about every 10 cm). `MJPG` uses less USB bandwidth but costs host CPU to decode. The monitor warns if the colour rate falls short. |
 | `notes` | – | Write down what changed, the lighting, and anything unusual. |
 | `ir_brightness` | camera default | Auto-exposure **target** brightness, 0–255. The first knob for dark images (below). |
 | `ir_ae_max_exposure` | camera default | Longest exposure auto exposure may pick (1–199000). Lower it if fast motion blurs. |
@@ -68,6 +70,15 @@ the browser without any X11 setup.
 The ranges are what our Gemini 335Lg reported (December 2026); the driver logs the valid range if
 a value is outside it. The chosen setting is stored in the summary (`ir_exposure:`).
 The live SLAM launch (`docker compose run --rm slam ...`) takes the same exposure arguments.
+
+### Colour for a coloured map
+
+    docker compose run --rm capture session:=office scenario:=loop record_color:=true
+
+Walk slowly where the colour matters: the colour camera exposes longer than the IR cameras and
+blurs at speed (the builder skips frames turning faster than 60 °/s). After the run, replay the
+bag through the node with `output_dir:=...` and build the map with `--color`
+([visualization.md](../visualization.md), "A coloured 3-D map").
 
 ### Dark IR images
 
@@ -91,6 +102,22 @@ later.
 | `calib_camera` | Move the camera slowly in front of a printed **AprilGrid** (Kalibr's `6x6`, 2-3 cm tags), covering all image corners at several distances and tilts. 60-90 s. `fps:=10` is fine. | Stereo intrinsics and extrinsics (Kalibr). |
 | `calib_imu` | Same AprilGrid, but **excite every axis**: brisk rotations about roll, pitch and yaw, plus up/down, left/right and forward/back translations. Keep the board in view and avoid motion blur. 60-90 s at `imu_rate:=500hz`. | Camera-to-IMU extrinsics and time offset (Kalibr). |
 | `imu_static` | Camera **completely still** on a table, untouched, for 2-3 hours. Use `record_depth:=false` and `fps:=5` to keep the bag small. | Allan variance gives real IMU noise parameters. Optional, but it measurably improves VIO. |
+
+**Kalibr needs ROS 1 bags.** Kalibr runs on ROS 1 (its Docker image is Noetic), while the capture
+tool records ROS 2 MCAP. `tools/mcap_to_ros1bag.py` converts a recording. It needs no ROS
+installation, only Python ≥ 3.10 and the `rosbags` library:
+
+```bash
+uv run tools/mcap_to_ros1bag.py data/bags/<session>_calib_imu_<stamp> data/kalibr/calib_imu.bag
+# without uv: pip install rosbags zstandard numpy (in a venv), then run it with that python
+```
+
+It keeps the two IR image topics and the fused IMU topic under their original names. Each message
+is written at its header stamp, and stamps are never changed. By default it drops frames whose
+stereo partner is missing and, in `laser_mode:=interleave`, frames with the projector on. Use
+`--no-imu` for `calib_camera` and `--help` for the other options. Bags are written
+uncompressed: ROS 1 cannot read the LZ4 chunks `rosbags` writes, and bz2 is slow. At the end it prints the
+matching `kalibr_calibrate_cameras` / `kalibr_calibrate_imu_camera` commands.
 
 ### B. Odometry and loop-closure sequences
 
