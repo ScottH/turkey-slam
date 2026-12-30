@@ -50,7 +50,9 @@ Laptop, office2 live unless noted. "Worker" is a frame's whole turn on the worke
 | 11 | #36 | a running voxel rebuild restarts when newer loop corrections make it stale | all | office: no second full rebuild after the walk; run 343 → 337 s | identical voxels (unit tests) |
 | 12 | #36 | prune every 50 scans, no inner-node refresh while mapping, tree size cached | all | office: integration 169 → 91 s (maintenance 38 → 12 s), map publish 821 → 104 ms; run 337 → 316 s; deterministic replay 429 → 392 s | identical map (inner nodes refreshed before saving) |
 | 13 | #36 | localization-only mode (`mapping.localization_only`) | option | EuRoC / TUM-VI query sessions: loop closer −34 %, wall time −23 % | pose error as in mapping mode on all 13 pairs |
-| 14 | — | the camera's hardware depth instead of SGBM for the voxel map and persistence (`mapping.depth_source: camera`) | Gemini config | big office loop live: dense-depth stage 26.9 → 0.9 s, voxel thread 87 → 74 s, loop-closer work 107 → 90 s, final rebuild 44 → 36 s | trajectory identical (office2, deterministic); occupancy grid: 87–89 % of occupied cells within one cell of the other's |
+| 14 | #41 | voxel rebuild on all cores: rays of 8 scans at once, tree updates split by 16-voxel block | all | office (loaded laptop, A/B): finishing after the walk 35.5 → 17.7 s, run 331 → 312 s; rebuild slice p95 254 → 103 ms; frames dropped 1170 → 634 | byte-identical octree (unit test), grid and trajectories (office2 replay vs main) |
+| 15 | #43 | end of run: finalize no longer starved by the voxel thread's one-scan slices; queued scans get their disparities in parallel | live (threaded loop closer) | office (loaded laptop): final rebuild 26.1 s of one-scan slices → batched (16.6 s, at higher load); walk end → finished 30.3 → 17–24 s; backlog of 6 scans worked off in 2.6 s (25 scans took 6.3 s before) | identical (office2 replay vs main; replay checks) |
+| 16 | #44 | the camera's hardware depth instead of SGBM for the voxel map and persistence (`mapping.depth_source: camera`) | Gemini config | big office loop live: dense-depth stage 26.9 → 0.9 s, voxel thread 87 → 74 s, loop-closer work 107 → 90 s, final rebuild 44 → 36 s | trajectory identical (office2, deterministic); occupancy grid: 87–89 % of occupied cells within one cell of the other's |
 
 ### 0. The first profile (PR #27)
 
@@ -387,9 +389,8 @@ What is left of the 316 s: ~5 s start-up, the 279 s walk, 3 s until the node not
 and **~26 s finishing the voxel map**. The walk ends where it started, so the last loop
 corrections land in its final seconds, and every scan has to be re-integrated at the corrected
 poses once more (312 scans, ~85 ms each with the CPU to itself; the tree updates are
-single-threaded). Everything else keeps up with the walk. Next lever: rebuild in parallel by
-octree octant (separate trees per octant, transplanted at the swap), which would cut that tail
-to a few seconds and the background rebuild CPU with it.
+single-threaded). Everything else keeps up with the walk. Next lever: rebuild in parallel
+(#14, below).
 
 **#13, localization only** (`mapping.localization_only`, node parameter `localization_only`):
 the loaded map is frozen. Keyframes still relocalize and match the map's keyframes (the map's
@@ -420,7 +421,77 @@ Both keep up with the walk. The two modes' map-frame trajectories differ by 2.1 
 replay, not of the mode: loading the map takes ~13 s, and the frames played meanwhile are
 dropped (410 in both runs), so these runs start 13 s into the bag.
 
-### 14. Hardware depth instead of stereo matching
+### 14. The voxel rebuild on all cores (PR #41)
+
+A rebuild re-integrates every stored scan into a fresh octree. Only the ray casting of each scan
+used several threads; the tree updates — the larger part — ran on one core, scan after scan.
+Now `VoxelMap::rebuildScans()` takes 8 scans at a time:
+
+1. their rays as 64 (scan, sector) tasks on all cores (the same code integration uses);
+2. the tree nodes down to 16-voxel blocks (0.8 m), created on one thread;
+3. the voxel updates on all cores, each block owned by one thread, which applies that block's
+   updates scan by scan.
+
+A voxel sees the same updates in the same order as before, which matters because clamped
+log-odds updates do not commute: the octree is **byte-identical** to the one-scan-at-a-time
+result for any number of threads (`test_voxel_map: ParallelRebuildEqualsSerialIntegration`
+compares the saved files). The first plan, separate trees per octant transplanted at the swap,
+is not possible with OctoMap's API (child pointers are private to the tree class); writing
+disjoint blocks of one tree, with each thread counting its new nodes in a scratch tree, is.
+
+Big office loop, live-paced, Foxglove on, laptop. Two other jobs and a browser kept 1–2 cores
+busy during these runs, so they were measured back to back (main, then this), not against the
+316 s above:
+
+| | run | walk end → map finished | rebuild slice per keyframe, p95 | frames dropped | rebuilds finished |
+|---|---|---|---|---|---|
+| main (#36) | 331 s | 35.5 s | 254 ms | 1170 | 1 (four restarts) |
+| **parallel rebuild** | **312 s** | **17.7 s** | **103 ms** | **634** | 2 |
+
+Synthetic scene (unit test): 25 ms per re-integrated scan, against 69 ms for integrating one.
+Deterministic replays (office2, with a rebuild at the end) give identical grid, trajectories and
+loops to main.
+
+What is left of the tail is no longer the rebuild: the last one finished in the voxel thread's
+ordinary one-scan slices while it worked off the integration jobs (disparity + integration,
+~350 ms each under load) still queued when the walk ended — or so it seemed; #15 measured it.
+
+### 15. The end of a run (PR #43)
+
+To see what the 17.7 s after the walk were, the node now logs how the end of a run is spent
+(`finishing: …` lines): the loop closer's queued keyframes, the voxel thread's queued scans, and
+the final rebuild (with its scans left and a rays / nodes / updates split). The first
+measurement contradicted the guess above:
+
+* **The queues were small:** 1 keyframe and 12 scans, worked off in 3.6 s.
+* **The final rebuild was starved:** `finalizeVoxels()` would finish a running rebuild in
+  8-scan parallel batches, but the voxel thread, idle now, kept taking one-scan slices and
+  re-took the voxel lock right after each. `std::mutex` is not fair, so finalize waited until the
+  slices had done the whole rebuild: 26.1 s. Now finalize sets a hold; the voxel thread sleeps
+  instead of slicing, and the rebuild runs in batches.
+* **Under heavy load the queues do grow** (a run at load average 18: 45 keyframes, 7.6 s; 25 scans,
+  6.3 s). The voxel thread now takes up to 4 queued scans at once and computes their dense
+  disparities in parallel (SGBM uses only part of the cores by itself), then integrates them in
+  queue order as before.
+
+Big office loop, live-paced, laptop. Two other jobs ran meanwhile, at a load average that varied
+from 7 to 18 between runs, so read the rows as what the end of the run consists of more than as
+an exact comparison:
+
+| run | load average | queued at walk end (keyframes / scans) | queues done in | final rebuild | walk end → finished |
+|---|---|---|---|---|---|
+| main (#41), instrumented | ~7 | 1 / 12 | 3.6 s | 26.1 s (starved: one-scan slices) | 30.3 s |
+| + hold | ~13 | 0 / 0 | 0 s | 16.6 s (batches) | 17.2 s |
+| + hold | ~18 | 45 / 25 | 13.9 s | 252 scans, 18.5 s | 33.0 s |
+| **+ parallel disparities** | ~13 | 2 / 6 | **3.2 s** | 263 scans, 20.3 s | 24.4 s |
+
+What is left is one full rebuild: the last loop correction comes as the walk closes the loop,
+so (almost) every scan is re-integrated at the end. Its split on office2 (deterministic, 53 of
+55 scans at the end, 4.2 s): **ray casting 2.2 s**, voxel updates 0.6 s, shared nodes 0, and
+~1.4 s for pruning and re-indexing the new tree at the swap. Next levers: cheaper ray casting
+(it now dominates), and the swap's two whole-tree walks.
+
+### 16. Hardware depth instead of stereo matching (PR #44)
 
 The Gemini 335Lg computes depth on the camera (848×480, 30 Hz, registered to the left IR image:
 same intrinsics, same stamps). Turkey's map needs dense depth for each voxel scan and each
@@ -446,7 +517,7 @@ intrinsics fail the check.
   (≤ 200 ms) like for the other inputs, so a keyframe never maps from stereo because of timing.
 
 Big office loop, live-paced, Foxglove on, laptop (`calibration:=camera_info`; both runs on an
-otherwise idle machine, load ≈ 6):
+otherwise idle machine, load ≈ 6; measured before #41 / #43, so with the single-threaded rebuild):
 
 | | run | dropped frames | frame median / p95 | dense depth (camera / SGBM) | disparity | voxel integration | loop-closer work | final rebuild | loops |
 |---|---|---|---|---|---|---|---|---|---|
@@ -459,8 +530,8 @@ agree: 89 % of the hardware-depth grid's occupied cells lie within one 5 cm cell
 cell of the SGBM grid, 87 % the other way round (1756 vs 1835 occupied cells).
 
 The saving is smaller than the stage's share suggests because integration, not disparity, is now
-the voxel thread's cost; the run itself is set by the walk (279 s) plus the final rebuild. That
-rebuild is the next lever (Open levers).
+the voxel thread's cost; the run itself is set by the walk (279 s) plus the final rebuild, which
+#14 / #15 shortened.
 
 ## What did not help
 
@@ -485,12 +556,8 @@ rebuild is the next lever (Open levers).
   (description, voxels, persistence, ~150 ms on the laptop) is spent extending the map. With the
   map frozen, only relocalization and map-relative matches remain.
 * **GPU** (gpubox, Jetson): stereo disparity (VPI / CUDA SGBM; not needed with the Gemini's own
-  depth, #14), ORB on CUDA, nvblox for the voxel map. These are the loop closer's biggest
+  depth, #16), ORB on CUDA, nvblox for the voxel map. These are the loop closer's biggest
   stages.
-* **The final voxel rebuild in parallel.** A walk that ends where it started gets its last loop
-  corrections in its final seconds, so every scan is re-integrated once more after the walk
-  (310 scans, 36–44 s live, single-threaded OctoMap updates). Rebuilding by octree octant
-  (separate trees, transplanted at the swap) would cut that tail to a few seconds.
 * **A rare non-determinism under load.** In one of 36 regression runs on gpubox (8 runs in
   parallel), the sequential code produced a trajectory that differed from two reruns of the same
   code and from `main`. Those three agreed byte for byte. Suspect: GTSAM's threaded (TBB)

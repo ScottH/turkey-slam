@@ -74,7 +74,7 @@ docker compose run --rm slam --bag /data/bags/tumvi_room1 \
 | `/camera/{left,right}_ir/camera_info` | `sensor_msgs/CameraInfo` | only with `calibration:=camera_info` |
 | `mask` (parameter, off by default) | `sensor_msgs/Image` | mono8, same stamp as the left image; non-zero pixels are ignored (e.g. people from a segmenter) |
 | `laser_metadata` (parameter) | `orbbec_camera_msgs/Metadata` | per-frame JSON; frames with `frame_laser_power ≠ 0` are skipped (interleave mode) |
-| `depth_image`, `depth_info` (parameters; default `/camera/depth/image_raw`, `/camera/depth/camera_info`) | `sensor_msgs/Image`, `sensor_msgs/CameraInfo` | only with `mapping.depth_source: camera` (the Gemini config): 16UC1 mm depth registered to the left IR image, used for the voxel map and persistence instead of stereo matching. Checked once against the rectification; falls back to stereo with a warning if they differ (e.g. without `calibration:=camera_info`). See [performance.md](performance.md) §14 |
+| `depth_image`, `depth_info` (parameters; default `/camera/depth/image_raw`, `/camera/depth/camera_info`) | `sensor_msgs/Image`, `sensor_msgs/CameraInfo` | only with `mapping.depth_source: camera` (the Gemini config): 16UC1 mm depth registered to the left IR image, used for the voxel map and persistence instead of stereo matching. Checked once against the rectification; falls back to stereo with a warning if they differ (e.g. without `calibration:=camera_info`). See [performance.md](performance.md) §16 |
 | `/tf`, `/tf_static` | | camera ↔ IMU extrinsics, `base_link → IMU` |
 
 ### Published

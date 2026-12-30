@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <limits>
 #include <opencv2/calib3d.hpp>
 #include <opencv2/core/eigen.hpp>
@@ -147,57 +148,88 @@ void LoopCloser::workerLoop() {
 
 void LoopCloser::waitUntilIdle() {
   if (config_.synchronous) return;
+  using Clock = std::chrono::steady_clock;
+  const auto t0 = Clock::now();
+  std::size_t keyframes = 0, scans_before = 0, scans_after = 0;
   {
     std::unique_lock<std::mutex> lock(queue_mutex_);
+    keyframes = queue_.size() + (busy_ ? 1 : 0);
+    {
+      std::lock_guard<std::mutex> vlock(voxel_queue_mutex_);
+      scans_before = voxel_queue_.size() + (voxel_busy_ ? 1 : 0);
+    }
     idle_cv_.wait(lock, [this] { return queue_.empty() && !busy_; });
   }
+  const auto t1 = Clock::now();
   // Then every queued scan integrated (a sliced rebuild may still be running: it does not hold
   // anything up, and finalizeVoxels() finishes it).
-  std::unique_lock<std::mutex> lock(voxel_queue_mutex_);
-  voxel_idle_cv_.wait(lock, [this] { return voxel_queue_.empty() && !voxel_busy_; });
+  {
+    std::unique_lock<std::mutex> lock(voxel_queue_mutex_);
+    scans_after = voxel_queue_.size() + (voxel_busy_ ? 1 : 0);
+    voxel_idle_cv_.wait(lock, [this] { return voxel_queue_.empty() && !voxel_busy_; });
+  }
+  const auto t2 = Clock::now();
+  TLOG_INFO("finishing: " << keyframes << " keyframes queued, done in "
+                          << std::chrono::duration<double>(t1 - t0).count()
+                          << " s; voxel scans queued " << scans_before << " (" << scans_after
+                          << " after the keyframes), done in "
+                          << std::chrono::duration<double>(t2 - t1).count() << " s");
 }
 
 void LoopCloser::voxelLoop() {
+  // Scans queued at once (a backlog: CPU contention, or a burst of keyframes) have their dense
+  // disparities computed in parallel, then are integrated one after another in queue order. With
+  // one scan at a time, the end of the big office walk under load left 25 scans queued, ~250 ms
+  // each.
+  constexpr std::size_t kMaxBatch = 4;
   bool rebuilding = false;
   for (;;) {
-    std::optional<VoxelJob> job;
+    std::vector<VoxelJob> jobs;
     {
       std::unique_lock<std::mutex> lock(voxel_queue_mutex_);
-      // Nothing to integrate: advance a sliced rebuild, one scan at a time, or sleep.
-      if (!rebuilding) {
-        voxel_cv_.wait(lock, [this] { return voxel_stop_ || !voxel_queue_.empty(); });
-      }
+      // Nothing to integrate: advance a sliced rebuild, one scan at a time, or sleep (also while
+      // finalizeVoxels() holds the rebuild for itself).
+      voxel_cv_.wait(lock, [&] {
+        return voxel_stop_ || !voxel_queue_.empty() || (rebuilding && !voxel_hold_);
+      });
       if (voxel_stop_ && voxel_queue_.empty()) return;
-      if (!voxel_queue_.empty()) {
-        job = std::move(voxel_queue_.front());
+      while (!voxel_queue_.empty() && jobs.size() < kMaxBatch) {
+        jobs.push_back(std::move(voxel_queue_.front()));
         voxel_queue_.pop_front();
-        voxel_busy_ = true;  // (rebuild steps while idle do not count: nothing waits for them)
       }
+      // (rebuild steps while idle do not count: nothing waits for them)
+      if (!jobs.empty()) voxel_busy_ = true;
     }
     using Clock = std::chrono::steady_clock;
-    if (job) {
-      KeyframeTiming timing;
-      timing.t = job->t;
-      timing.id = job->id;
-      const auto t0 = Clock::now();
-      cv::Mat disparity;
-      bool computed = false;
-      integrateScan(job->id, job->t, [&]() {
-        if (!computed) {
-          const auto d0 = Clock::now();
-          disparity = denseDisparity(job->id, job->left, job->right, job->depth);
-          timing.disparity = std::chrono::duration<double, std::milli>(Clock::now() - d0).count();
-          computed = true;
-        }
-        return disparity;
-      });
-      timing.voxels =
-          std::chrono::duration<double, std::milli>(Clock::now() - t0).count() - timing.disparity;
-      const auto r0 = Clock::now();
-      stepVoxelRebuild();  // as inline: rebuild progress at least one scan per integrated scan
-      timing.rebuild = std::chrono::duration<double, std::milli>(Clock::now() - r0).count();
-      std::lock_guard<std::mutex> lock(state_mutex_);
-      voxel_timings_[job->id] = timing;
+    if (!jobs.empty()) {
+      std::vector<cv::Mat> disparities(jobs.size());
+      std::vector<double> disparity_ms(jobs.size(), 0.0);
+      auto compute = [&](std::size_t i) {
+        const auto d0 = Clock::now();
+        disparities[i] = denseDisparity(jobs[i].id, jobs[i].left, jobs[i].right, jobs[i].depth);
+        disparity_ms[i] = std::chrono::duration<double, std::milli>(Clock::now() - d0).count();
+      };
+      {
+        std::vector<std::future<void>> pending;
+        for (std::size_t i = 1; i < jobs.size(); ++i)
+          pending.push_back(std::async(std::launch::async, compute, i));
+        compute(0);
+        for (auto& p : pending) p.get();
+      }
+      for (std::size_t i = 0; i < jobs.size(); ++i) {
+        KeyframeTiming timing;
+        timing.t = jobs[i].t;
+        timing.id = jobs[i].id;
+        timing.disparity = disparity_ms[i];  // (overlapping when several were computed at once)
+        const auto t0 = Clock::now();
+        integrateScan(jobs[i].id, jobs[i].t, [&]() { return disparities[i]; });
+        timing.voxels = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+        const auto r0 = Clock::now();
+        stepVoxelRebuild();  // as inline: rebuild progress at least one scan per integrated scan
+        timing.rebuild = std::chrono::duration<double, std::milli>(Clock::now() - r0).count();
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        voxel_timings_[jobs[i].id] = timing;
+      }
     } else {
       const auto r0 = Clock::now();
       stepVoxelRebuild();
@@ -1040,9 +1072,17 @@ void LoopCloser::maybeRebuildVoxels(double t, bool force) {
     stale = dt >= max_t || dr >= max_r;
     if (!stale && !force) return;
     if (!stale) {
+      const std::size_t remaining = voxels_->rebuildRemaining();
+      const auto t0 = std::chrono::steady_clock::now();
       voxels_->rebuildStep(std::numeric_limits<int>::max());
       ++rebuilds_;
-      TLOG_INFO("voxel map rebuilt (" << voxels_->scans() << " scans), finished at the end");
+      TLOG_INFO("voxel map rebuilt ("
+                << voxels_->scans() << " scans), finished at the end: " << remaining << " scans in "
+                << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()
+                << " s (whole rebuild: rays " << voxels_->rebuildTiming().rays_ms / 1e3
+                << " s, nodes " << voxels_->rebuildTiming().nodes_ms / 1e3 << " s, updates "
+                << voxels_->rebuildTiming().updates_ms / 1e3 << " s over "
+                << voxels_->rebuildTiming().scans << " scans)");
     } else if (!force && slicing) {
       voxels_->beginRebuild(poses);
       rebuild_started_ = std::chrono::steady_clock::now();
@@ -1087,7 +1127,20 @@ void LoopCloser::stepVoxelRebuild() {
 }
 
 void LoopCloser::finalizeVoxels() {
+  const auto t0 = std::chrono::steady_clock::now();
+  {
+    std::lock_guard<std::mutex> lock(voxel_queue_mutex_);
+    voxel_hold_ = true;
+  }
   maybeRebuildVoxels(0.0, true);
+  {
+    std::lock_guard<std::mutex> lock(voxel_queue_mutex_);
+    voxel_hold_ = false;
+  }
+  voxel_cv_.notify_all();
+  TLOG_INFO("finishing: final voxel rebuild check took "
+            << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()
+            << " s");
 }
 
 LoopCloser::VoxelSnapshot LoopCloser::voxelSnapshot() {

@@ -379,6 +379,10 @@ class LoopCloser {
   std::deque<VoxelJob> voxel_queue_;
   std::condition_variable voxel_cv_, voxel_idle_cv_;
   bool voxel_busy_ = false, voxel_stop_ = false;
+  /// finalizeVoxels() is finishing the rebuild itself, in parallel batches: the voxel thread takes
+  /// no idle slices meanwhile (it re-took the voxel lock after every one-scan slice, and the final
+  /// rebuild waited for all of them: 26 s on the big office loop).
+  bool voxel_hold_ = false;
   std::thread voxel_worker_;
   /// Voxel-thread time per keyframe id (merged into keyframeTimings()), and rebuild time spent
   /// while it had no scan to integrate; guarded by state_mutex_.
