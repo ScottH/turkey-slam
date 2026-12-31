@@ -47,8 +47,9 @@ changed, keep their pose but show no points.
 
 `tools/build_color_map.py` turns a finished run and its recording into a dense, coloured mesh and
 point cloud to walk through: every depth image placed at its final, loop-corrected pose and fused
-into a TSDF (Open3D). It runs after the session, offline (office2, 2 min walk: 77 s on the
-laptop, 21 s of it fusing 415 frames).
+into a TSDF (Open3D). It runs after the session, offline on all cores (laptop, 2 cm
+voxels: office2, 415 frames, 28 s; the 300 m big office loop, 2437 frames, 164 s and 6.7 GB of
+memory; `--voxel 0.04 --min-fragment 500` halves that time). [performance.md](performance.md) §17.
 
 ```bash
 export TURKEY_DATA_DIR=~/code/turkey_slam/data

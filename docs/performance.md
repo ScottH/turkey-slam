@@ -53,6 +53,7 @@ Laptop, office2 live unless noted. "Worker" is a frame's whole turn on the worke
 | 14 | #41 | voxel rebuild on all cores: rays of 8 scans at once, tree updates split by 16-voxel block | all | office (loaded laptop, A/B): finishing after the walk 35.5 → 17.7 s, run 331 → 312 s; rebuild slice p95 254 → 103 ms; frames dropped 1170 → 634 | byte-identical octree (unit test), grid and trajectories (office2 replay vs main) |
 | 15 | #43 | end of run: finalize no longer starved by the voxel thread's one-scan slices; queued scans get their disparities in parallel | live (threaded loop closer) | office (loaded laptop): final rebuild 26.1 s of one-scan slices → batched (16.6 s, at higher load); walk end → finished 30.3 → 17–24 s; backlog of 6 scans worked off in 2.6 s (25 scans took 6.3 s before) | identical (office2 replay vs main; replay checks) |
 | 16 | #44 | the camera's hardware depth instead of SGBM for the voxel map and persistence (`mapping.depth_source: camera`) | Gemini config | big office loop live: dense-depth stage 26.9 → 0.9 s, voxel thread 87 → 74 s, loop-closer work 107 → 90 s, final rebuild 44 → 36 s | trajectory identical (office2, deterministic); occupancy grid: 87–89 % of occupied cells within one cell of the other's |
+| 17 | #48 | coloured 3-D map builder on all cores, in bounded memory | `tools/build_color_map.py` (offline) | office2 72 → 28 s; big office at 4 cm 145 → 78 s; at 2 cm out of memory → 164 s | 92–94 % of the surface within one voxel of the old mesh (median 3.5 mm); does not depend on thread timing |
 
 ### 0. The first profile (PR #27)
 
@@ -532,6 +533,48 @@ cell of the SGBM grid, 87 % the other way round (1756 vs 1835 occupied cells).
 The saving is smaller than the stage's share suggests because integration, not disparity, is now
 the voxel thread's cost; the run itself is set by the walk (279 s) plus the final rebuild, which
 #14 / #15 shortened.
+
+### 17. The coloured 3-D map on all cores (PR #48)
+
+`tools/build_color_map.py` took 72 s for office2 (415 frames, 2 cm voxels), and the big office loop
+(2437 frames) ran out of memory at 2 cm on the 13 GB laptop. The profile was not what the task
+assumed. Fusing (22 s with reading) already used 3 cores; **two thirds of the time came after it**,
+on one core: simplifying the mesh for Foxglove (39 s), building the marker message (~25 s) and
+finding fragments (9 s), measured on a loaded laptop.
+
+| step | before | now |
+|---|---|---|
+| read | decode every image, use one in five | read the stamp from the raw message, decode only the chosen ones |
+| clean depth, register colour | between two fusions | thread pool in a second process, beside the fusion |
+| depth filter | numpy shifts, 10–14 ms | OpenCV erode / dilate, identical result (unit test) |
+| fuse | `ScalableTSDFVolume` | `VoxelBlockGrid`: 3.5× less memory (0.46 → 0.13 GB for 60 frames) |
+| fragments | Open3D clusters, 9.4 s | SciPy connected components, 0.7 s |
+| simplify for Foxglove | quadric decimation, 47 s | vertex clustering, 3.2 s (p95 8 mm from the full mesh, was 3 mm; the PLY files stay full) |
+| marker | a Python object per point, ~25 s | arrays packed into the CDR message (decodes to the same message) |
+
+Laptop, otherwise idle, whole run:
+
+| map | before | after | peak memory after |
+|---|---|---|---|
+| office2, 2 cm | 72 s | **28 s** | 2.4 GB |
+| big office, 4 cm | 145 s | **78 s** | 2.3 GB |
+| big office, 2 cm | killed, out of memory | **164 s** (12.6 M triangles) | 6.7 GB |
+
+What went wrong on the way:
+
+* **Threads alone gave almost nothing** (54 ms per frame together, 39 ms fusing alone): Open3D appears
+  to hold Python's global lock while it fuses, so the reader and the pool waited. A second process
+  fixed it (fusing office2 29 → 17–20 s).
+* **`VoxelBlockGrid` was 2–4 mm off** on a synthetic room: it truncates pixel coordinates instead of
+  rounding. Half a pixel added to cx, cy removes that (median error 0.0 mm; the old volume 0.3 mm).
+* **Its weight threshold of 1 dropped 25 % of the surface**, everything seen only once. Now 0.
+* **Mesh extraction crashed at 44 846 blocks** (a table of 64 kB per block passes 2 GB). The mesh
+  is now extracted in tiles and stitched; a unit test compares it with the mesh in one piece.
+* **A frame with nothing in range is an error** for it, not a no-op. Such frames are skipped.
+
+The two surfaces agree within a voxel for 92–94 % of their points, short of the "everywhere" the
+task asked for (median 3.5 mm, p95 22–34 mm; the new mesh covers 4 % more area). On the synthetic
+room, where the truth is known, the new fusion is the more accurate one.
 
 ## What did not help
 
