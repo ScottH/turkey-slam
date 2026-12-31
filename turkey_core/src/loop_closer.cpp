@@ -1305,8 +1305,11 @@ void LoopCloser::detectLoop(const Record& record, int previous_id) {
     LoopEvent probe;
     setSigmas(&probe, *loop_noise);
     if (probe.sigma_trans > config_.loop_max_sigma_trans) {
-      TLOG_DEBUG("loop " << best.id << " → " << id << " too uncertain (σ " << probe.sigma_trans
-                         << " m): not used");
+      // INFO, not DEBUG: this loop passed place recognition and PnP, so a run that closes no loops
+      // should say that the σ cap is why. Rare, unlike the inlier rejections above.
+      TLOG_INFO("loop " << best.id << " ↔ " << id << " rejected as too uncertain: σ "
+                        << probe.sigma_trans << " m > loop_max_sigma_trans "
+                        << config_.loop_max_sigma_trans << " m (" << inliers << " inliers)");
       return;
     }
   }

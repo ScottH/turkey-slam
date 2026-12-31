@@ -206,6 +206,15 @@ loops that were off by more than 0.2 m had a predicted σ above 4 cm, while 96 %
 loops are below it. Loops above `loop_max_sigma_trans` (4 cm) are dropped; they would add little
 information anyway.
 
+The cap depends on the scene and the camera. It was fitted on EuRoC and TUM-VI. Outdoors with the
+Gemini (`workshop_color2`: gravel, a 94 m walk) far fewer features get a stereo depth, and genuine
+loops came out at 5–7 cm. At 4 cm that recording closed no loop; at 8 cm one loop corrects 0.37 m
+of drift, and matches at the end of the walk, which that loop did not use, disagree with the
+trajectory by 0.14 m instead of 0.47 m. `gemini_335lg.yaml` therefore uses 8 cm; the default stays
+at 4 cm. Five indoor Gemini recordings come out identical at both values: none of their loops has a
+σ above 4 cm, so they show no harm but do not test the cap against wrong loops. The χ² check after optimization still guards against wrong loops. A loop dropped by the
+cap is logged ("rejected as too uncertain"), so a run without loops says why.
+
 ### 6.3 Publishing the correction
 
 The VIO keeps running in its own drifting **odom** frame and never jumps. That is essential for

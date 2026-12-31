@@ -63,6 +63,11 @@ loop_closure:
   # view, a global query every 10th. Office loop: place recognition 84 → 18 s; datasets −14 %
   # wall time, ATE identical.
   local_search_radius_m: 5.0
+  # Largest predicted translation σ of a loop that is still used (default 0.04 m, tuned on EuRoC /
+  # TUM-VI). Outdoors (gravel, few features with stereo depth) genuine loops come out at 5–7 cm:
+  # workshop_color2 (94 m) closed none at 0.04; at 0.08 one loop corrects 0.37 m of drift and the
+  # end of the walk disagrees with its start by 0.14 instead of 0.47 m (docs/theory/08 §6.2b).
+  loop_max_sigma_trans: 0.08
 
 mapping:
   # The camera computes stereo depth on the device: use it for persistence and voxels instead of
