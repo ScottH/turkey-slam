@@ -28,6 +28,19 @@ sequences:
   - {name: euroc_MH_05_difficult, group: EuRoC, dataset: euroc/MH_05_difficult, config: turkey_core/config/euroc.yaml}
   - {name: euroc_V1_02_medium, group: EuRoC, dataset: euroc/V1_02_medium, config: turkey_core/config/euroc.yaml}
 
+# Held-out sequences: ONLY for the comparison with other systems (tools/compare/run.sh, M14), named
+# explicitly there. Never tune Turkey on them, and keep them out of the regression test: they show
+# whether results carry over to data it was not developed on. Turkey was frozen for the first run at
+# main 5575893 (2026-12-30). TUM-VI corridor / magistrale have ground truth at the start and end only.
+held_out_sequences:
+  - {name: euroc_V1_01_easy, group: EuRoC, dataset: euroc/V1_01_easy, config: turkey_core/config/euroc.yaml}
+  - {name: euroc_V1_03_difficult, group: EuRoC, dataset: euroc/V1_03_difficult, config: turkey_core/config/euroc.yaml}
+  - {name: euroc_V2_01_easy, group: EuRoC, dataset: euroc/V2_01_easy, config: turkey_core/config/euroc.yaml}
+  - {name: euroc_V2_02_medium, group: EuRoC, dataset: euroc/V2_02_medium, config: turkey_core/config/euroc.yaml}
+  - {name: euroc_V2_03_difficult, group: EuRoC, dataset: euroc/V2_03_difficult, config: turkey_core/config/euroc.yaml}
+  - {name: tumvi_corridor1, group: TUM-VI, dataset: tumvi/corridor1_512_16, config: turkey_core/config/tumvi_512.yaml}
+  - {name: tumvi_magistrale1, group: TUM-VI, dataset: tumvi/magistrale1_512_16, config: turkey_core/config/tumvi_512.yaml}
+
 # Regression tolerances (current vs. tools/regression_baseline.json).
 tolerances:
   ate_relative: 0.15      # ATE may grow by at most 15 % ...

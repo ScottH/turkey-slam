@@ -107,6 +107,15 @@ class CompareTest(unittest.TestCase):
         self.assertIn('50%', text)
         self.assertIsNone(median)  # never part of a mean
 
+    def test_drift_ignores_pairs_across_a_ground_truth_gap(self):
+        def line(t, x):
+            return [t, x, 0, 0, 0, 0, 0, 1]
+        gt = np.array([line(0.05 * i, 0.05 * i) for i in range(200)]
+                      + [line(100 + 0.05 * i, 10 + 0.05 * i) for i in range(200)])
+        est = gt.copy()
+        est[200:, 1] += 50  # drifted where nobody measured
+        self.assertAlmostEqual(cs.drift(gt, est)[5.0][0], 0.0, places=6)
+
     def test_keyframes_do_not_hide_a_tracking_gap(self):
         tracked = [i for i in range(N) if not N // 3 < i < N // 2]
         self.run_with(tum(tracked), name='live.tum')

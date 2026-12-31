@@ -331,7 +331,8 @@ def main() -> int:
     repo = HERE.parent.parent
     registry = yaml.safe_load((HERE / 'systems.yaml').read_text())['systems']
     benchmarks = yaml.safe_load((HERE.parent / 'benchmarks.yaml').read_text())
-    seq = next(s for s in benchmarks['sequences'] if s['name'] == args.sequence)
+    seq = next(s for s in benchmarks['sequences'] + benchmarks['held_out_sequences']
+               if s['name'] == args.sequence)
     data = pathlib.Path(os.environ.get('TURKEY_DATA', '/data')) / 'datasets' / seq['dataset'] / 'mav0'
     out = args.results / 'maps' / args.sequence
     out.mkdir(parents=True, exist_ok=True)

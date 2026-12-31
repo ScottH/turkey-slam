@@ -58,7 +58,8 @@ TRACKED_STATES = (2, 3, 5)  # ORB-SLAM3: OK, RECENTLY_LOST (IMU-propagated), OK_
 def registry():
     systems = yaml.safe_load((HERE / 'compare' / 'systems.yaml').read_text())['systems']
     sequences = yaml.safe_load((HERE / 'benchmarks.yaml').read_text())
-    return systems, sequences['sequences'] + sequences['ci_sequences']
+    held_out = [{**s, 'held_out': True} for s in sequences['held_out_sequences']]
+    return systems, sequences['sequences'] + held_out + sequences['ci_sequences']
 
 
 # --- plan ------------------------------------------------------------------------------------
@@ -85,7 +86,8 @@ def config_for(system, group, out):
 def plan(args):
     systems, sequences = registry()
     names = args.systems or list(systems)
-    wanted = args.sequences or [s['name'] for s in sequences if s['group'] != 'CI']
+    wanted = args.sequences or [s['name'] for s in sequences
+                                if s['group'] != 'CI' and not s.get('held_out')]
     unknown = (set(names) - set(systems)) | (set(wanted) - {s['name'] for s in sequences})
     if unknown:
         print(f'unknown systems or sequences: {sorted(unknown)}', file=sys.stderr)

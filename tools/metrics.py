@@ -70,14 +70,22 @@ def ate_4dof(gt, est):
     return float(np.sqrt(np.mean(np.sum((aligned - pg) ** 2, axis=1))))
 
 
+MAX_GT_GAP_S = 5.0
+
+
 def drift(gt, est, lengths=RPE_LENGTHS_M):
-    """{length: (translation % of length, rotation °/m)} over all pairs that far apart."""
+    """{length: (translation % of length, rotation °/m)} over all pairs that far apart.
+
+    Pairs across a gap in the ground truth (> 5 s) do not count: the distance travelled in between
+    is unknown (TUM-VI corridor / magistrale have ground truth only at the start and end).
+    """
     g, e = associate(gt, est)
     if len(e) < 2:
         return {}
     Tg = [pose(r[1:8]) for r in g]
     Te = [pose(r[1:8]) for r in e]
     dist = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(g[:, 1:4], axis=0), axis=1))])
+    piece = np.concatenate([[0], np.cumsum(np.diff(g[:, 0]) > MAX_GT_GAP_S)])
     out = {}
     for length in lengths:
         trans, rot = [], []
@@ -87,6 +95,8 @@ def drift(gt, est, lengths=RPE_LENGTHS_M):
                 j += 1
             if j >= len(g):
                 break
+            if piece[i] != piece[j]:
+                continue
             dg = np.linalg.inv(Tg[i]) @ Tg[j]
             de = np.linalg.inv(Te[i]) @ Te[j]
             err = np.linalg.inv(dg) @ de

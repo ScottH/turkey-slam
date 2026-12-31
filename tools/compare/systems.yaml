@@ -77,7 +77,12 @@ systems:
       euroc_MH_03_medium: 0.035
       euroc_MH_04_difficult: 0.051
       euroc_MH_05_difficult: 0.082
+      euroc_V1_01_easy: 0.038
       euroc_V1_02_medium: 0.014
+      euroc_V1_03_difficult: 0.024
+      euroc_V2_01_easy: 0.032
+      euroc_V2_02_medium: 0.014
+      euroc_V2_03_difficult: 0.024
       tumvi_room1: 0.008
       tumvi_room2: 0.012
       tumvi_room3: 0.011
