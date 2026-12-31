@@ -27,6 +27,7 @@ import pathlib
 import shutil
 import statistics
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import yaml
@@ -244,7 +245,8 @@ def score(run, system):
         result['ate_m'] = scored['ate_rmse_m']
         result['ate4_m'] = ate_4dof(gt, est)
         if not sparse:
-            result['drift_5m_percent'] = drift(gt, est)[5.0][0]
+            # None: it lost track before it had moved 5 m.
+            result['drift_5m_percent'] = drift(gt, est).get(5.0, (None,))[0]
         complete = (result['coverage'] >= MIN_COVERAGE
                     and result['first_after_s'] <= MAX_START_S)
         result['status'] = 'ok' if complete else 'partial'
@@ -313,7 +315,8 @@ def report(args):
     names = list(dict.fromkeys(r['system'] for r in planned['runs']))
     systems = {n: systems[n] for n in names}
     sequences = list(dict.fromkeys(r['sequence'] for r in planned['runs']))
-    rows = [score(r, systems[r['system']]) for r in planned['runs']]
+    with ProcessPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+        rows = list(pool.map(score, planned['runs'], [systems[r['system']] for r in planned['runs']]))
     m = planned['machine']
     versions = args.out / 'versions.txt'
     out = [f'# SLAM comparison — {datetime.datetime.now():%Y-%m-%d %H:%M}', '',

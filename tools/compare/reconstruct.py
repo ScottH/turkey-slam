@@ -47,6 +47,7 @@ sys.path.insert(0, str(HERE.parent))
 from build_color_map import (drop_flying_pixels, drop_fragments,  # noqa: E402
                              read_tum)
 
+MIN_FRAMES = 0.7   # a run with a pose for fewer of the frames is a failure, not a comparison
 GRID = {'same': 0.02, 'own': 0.05}   # points are thinned to this before measuring [m]
 TRUTH = 'True poses (reference)'
 
@@ -365,6 +366,8 @@ def main() -> int:
     chosen = select(images, true_poses, args.every_m, args.every_deg)
 
     # Only frames every run has a pose for, so nobody gains or loses by tracking a different part.
+    # A run that lost track for long counts as failed: it would shrink everybody's scene.
+    lost = []
     placed, own, groups = {}, {}, {}
     for key, run in runs.items():
         if run is None:
@@ -373,8 +376,12 @@ def main() -> int:
         A = align(final, truth)
         # turkey_dense has Turkey's trajectory: it only contributes its voxel map.
         if key[0] != 'turkey_dense':
+            poses = {t: A @ T for t, T in frame_poses(final, odometry, chosen).items()}
+            if len(poses) < MIN_FRAMES * len(chosen):
+                lost.append(f'{registry[key[0]]["label"]} {key[1]} ({len(poses) / len(chosen):.0%})')
+                continue
             groups.setdefault(key[0], []).append((final[0], [A @ T for T in final[1]]))
-            placed[key] = {t: A @ T for t, T in frame_poses(final, odometry, chosen).items()}
+            placed[key] = poses
         for file in ('voxels.ply', 'map.ply'):
             if (raw / file).exists():
                 own[key] = (raw / file, A)
@@ -425,6 +432,8 @@ def main() -> int:
              f'{len(frames)} stereo pairs, up to {args.max_depth:g} m; {views["same"].mean():.0%} of '
              'the scan is in view. Median [min–max] over the runs.', '',
              '## Same reconstruction, each system\'s final trajectory', '', *table(same), '', offset, '',
+             *([f'Lost track, not reconstructed (share of the frames with a pose): {", ".join(lost)}.', '']
+               if lost else []),
              '## Each system\'s own map', '',
              *(table(maps, sparse) if maps else ['No maps in these runs.'])]
     (out / 'report.md').write_text('\n'.join(lines) + '\n')

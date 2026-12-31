@@ -34,7 +34,7 @@ except ImportError:
         os.execv('/opt/evo/bin/python', ['/opt/evo/bin/python', *sys.argv])
     raise
 
-from evo.core import metrics, sync
+from evo.core import filters, metrics, sync
 from evo.tools import file_interface
 
 
@@ -53,7 +53,11 @@ def evaluate(run_dir, estimate='estimate.tum', plot=False, max_diff=0.01):
     ate.process_data((gt, est))
     rpe = metrics.RPE(metrics.PoseRelation.translation_part, delta=1.0,
                       delta_unit=metrics.Unit.meters, all_pairs=True)
-    rpe.process_data((gt, est))
+    try:
+        rpe.process_data((gt, est))
+        rpe_rmse = round(rpe.get_statistic(metrics.StatisticsType.rmse), 4)
+    except filters.FilterException:
+        rpe_rmse = None  # it moved less than 1 m
 
     length = gt.path_length
     result = {
@@ -61,7 +65,7 @@ def evaluate(run_dir, estimate='estimate.tum', plot=False, max_diff=0.01):
         'path_length_m': round(length, 3),
         'ate_rmse_m': round(ate.get_statistic(metrics.StatisticsType.rmse), 4),
         'ate_max_m': round(ate.get_statistic(metrics.StatisticsType.max), 4),
-        'rpe_1m_rmse_m': round(rpe.get_statistic(metrics.StatisticsType.rmse), 4),
+        'rpe_1m_rmse_m': rpe_rmse,
     }
     result['ate_percent_of_path'] = round(100 * result['ate_rmse_m'] / max(length, 1e-9), 3)
 

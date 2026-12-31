@@ -116,6 +116,11 @@ class CompareTest(unittest.TestCase):
         est[200:, 1] += 50  # drifted where nobody measured
         self.assertAlmostEqual(cs.drift(gt, est)[5.0][0], 0.0, places=6)
 
+    def test_lost_before_moving_five_metres(self):
+        result = self.run_with(tum(range(8)), outputs={'online': 'final.tum'})['online']
+        self.assertEqual(result['status'], 'partial')
+        self.assertIsNone(result['drift_5m_percent'])
+
     def test_keyframes_do_not_hide_a_tracking_gap(self):
         tracked = [i for i in range(N) if not N // 3 < i < N // 2]
         self.run_with(tum(tracked), name='live.tum')
