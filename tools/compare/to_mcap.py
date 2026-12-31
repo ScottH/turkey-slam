@@ -11,6 +11,15 @@ tools/foxglove/turkey_compare_layout.json.
 
     /groundtruth/path, /groundtruth/pose
     /<system>/<odometry|online|final>/path | pose | error      error: std_msgs/Float64 [m]
+
+--maps adds the 3-D maps that tools/compare/reconstruct.py measured (run it first; needs /opt/open3d,
+so start this script with /opt/open3d/bin/python). sensor_msgs/PointCloud2 in the scan's frame, with
+each point's distance to the laser scan as field `error`. Layout: turkey_compare_maps_layout.json.
+
+    /scan                       the laser scan, ceiling removed (field `height`)
+    /<system>/map               the map the system built itself
+    /<system>/reconstruction    the same stereo fusion for everyone, along the system's final path
+    /groundtruth/reconstruction ... along the true path
 """
 
 import argparse
@@ -27,6 +36,7 @@ from nav_msgs.msg import Path
 from rclpy.serialization import serialize_message
 from std_msgs.msg import Float64
 
+HERE = pathlib.Path(__file__).resolve().parent
 KINDS = ('odometry', 'online', 'final')
 PATH_POINTS = 1500
 FRAME = 'map'
@@ -63,11 +73,63 @@ def pose(t, p):
     return m
 
 
+def cloud(points, field, values):
+    """x y z and one more value per point."""
+    from sensor_msgs.msg import PointCloud2, PointField
+    m = PointCloud2()
+    m.header.frame_id = FRAME
+    m.height, m.width, m.is_dense = 1, len(points), True
+    m.fields = [PointField(name=n, offset=4 * i, datatype=PointField.FLOAT32, count=1)
+                for i, n in enumerate(('x', 'y', 'z', field))]
+    m.point_step, m.row_step = 16, 16 * len(points)
+    m.data = np.column_stack([points, values]).astype(np.float32).tobytes()
+    return m
+
+
+def map_clouds(comparison, sequence, start, runs):
+    """[(topic, message)] of the laser scan and every map, thinned so that Foxglove stays quick."""
+    import os
+
+    import yaml
+    from scipy.spatial import cKDTree
+    sys.path.insert(0, str(HERE))
+    import reconstruct as rc
+    registry = yaml.safe_load((HERE.parent / 'benchmarks.yaml').read_text())
+    dataset = next(s['dataset'] for s in registry['sequences'] + registry['held_out_sequences']
+                   if s['name'] == sequence)
+    data = pathlib.Path(os.environ.get('TURKEY_DATA', '/data')) / 'datasets' / dataset
+    scan = rc.thin(rc.read_points(data / 'mav0/pointcloud0/data.ply'), 0.02)
+    tree = cKDTree(scan)
+    maps = []
+    for file in sorted((comparison / 'maps' / sequence).glob('*.ply')):
+        name, _, s = file.stem.rpartition('_s')
+        if file.stem == 'truth' or s == str(start):
+            maps.append((f"/{name or 'groundtruth'}/reconstruction",
+                         rc.thin(rc.read_points(file), 0.03)))
+    systems = yaml.safe_load((HERE / 'systems.yaml').read_text())['systems']
+    for run in runs:
+        folder = pathlib.Path(run['run'])
+        for file in ('voxels.ply', 'map.ply'):
+            if (folder / 'raw' / file).exists():
+                final = rc.read_tum(folder / 'raw' / systems[run['system']]['outputs']['final'])
+                T = rc.align(final, rc.read_tum(folder / 'groundtruth.tum'))
+                points = rc.read_points(folder / 'raw' / file) @ T[:3, :3].T + T[:3, 3]
+                # Same name as its trajectory: turkey_dense is Turkey with the voxel map on.
+                maps.append((f"/{run['system'].replace('turkey_dense', 'turkey')}/map",
+                             rc.thin(points, 0.02)))
+    out = [(topic, cloud(p, 'error', tree.query(p, workers=-1)[0])) for topic, p in maps]
+    # The systems hardly see the ceiling; in the scan it would hide the room from above.
+    top = max(np.percentile(p[:, 2], 99.5) for _, p in maps) if maps else np.inf
+    scan = rc.thin(scan[scan[:, 2] < top], 0.03)
+    return [('/scan', cloud(scan, 'height', scan[:, 2])), *out]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('comparison', type=pathlib.Path)
     parser.add_argument('sequence')
     parser.add_argument('--start', type=int, default=0)
+    parser.add_argument('--maps', action='store_true', help='add the 3-D maps (see above)')
     a = parser.parse_args()
     runs = [r for r in json.loads((a.comparison / 'plan.json').read_text())['runs']
             if r['sequence'] == a.sequence and r['start'] == a.start]
@@ -114,6 +176,11 @@ def main() -> int:
             add_track(prefix, est[:, 0], points)
             add(f'{prefix}/error', 'std_msgs/msg/Float64',
                 [(t, Float64(data=float(e))) for t, e in zip(est[:, 0], error) if np.isfinite(e)])
+    if a.maps:
+        for topic, m in map_clouds(a.comparison, a.sequence, a.start, runs):
+            m.header.stamp = pose(first, np.zeros(3)).header.stamp
+            add(topic, 'sensor_msgs/msg/PointCloud2', [(first, m)])
+            print(f'{topic}: {m.width} points')
     for t, topic, m in sorted(messages, key=lambda x: x[0]):
         writer.write(topic, serialize_message(m), int(t * 1e9))
     del writer

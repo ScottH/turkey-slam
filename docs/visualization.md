@@ -166,6 +166,23 @@ docker compose run --rm shell /ws/src/turkey_slam/tools/compare/to_mcap.py \
 Topics: `/<system>/<odometry|online|final>/path` (`nav_msgs/Path`), `/pose`
 (`geometry_msgs/PoseStamped`), `/error` (`std_msgs/Float64`, metres), and `/groundtruth/path`.
 
+**3-D maps against a laser scan** (EuRoC V1 / V2, after `tools/compare/reconstruct.py`): the same
+export with `--maps`, layout **`tools/foxglove/turkey_compare_maps_layout.json`**:
+
+```bash
+docker compose run --rm shell /opt/open3d/bin/python \
+  /ws/src/turkey_slam/tools/compare/to_mcap.py /data/results/compare/<name> euroc_V1_02_medium --maps
+```
+
+| Tab | Shows |
+|---|---|
+| **Own maps** | the scan, and the map each system builds itself; colour = distance to the scan, blue 0 to red 20 cm |
+| **Same method** | one stereo fusion for everyone, along the true path and each system's: only pose errors differ |
+| **Trajectories** | final paths and the live position error, as above |
+
+Topics: `/scan`, `/<system>/map`, `/<system>/reconstruction`, `/groundtruth/reconstruction`
+(`sensor_msgs/PointCloud2`; field `error` in metres, `/scan`: `height`).
+
 ## Topics
 
 | Topic | Type | Notes |

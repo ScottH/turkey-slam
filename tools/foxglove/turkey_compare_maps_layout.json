@@ -1,0 +1,688 @@
+{
+  "configById": {
+    "3D!scan": {
+      "cameraState": {
+        "distance": 14,
+        "perspective": true,
+        "phi": 35,
+        "thetaOffset": 25,
+        "targetOffset": [
+          0,
+          0.5,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 500
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "backgroundColor": "#15171b"
+      },
+      "transforms": {},
+      "topics": {
+        "/scan": {
+          "visible": true,
+          "pointShape": "square",
+          "decayTime": 0,
+          "pointSize": 2,
+          "colorMode": "gradient",
+          "colorField": "height",
+          "gradient": [
+            "#505050ff",
+            "#f0f0f0ff"
+          ]
+        },
+        "/groundtruth/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.02,
+          "gradient": [
+            "#ffffffff",
+            "#ffffffff"
+          ]
+        },
+        "/groundtruth/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {},
+      "foxglovePanelTitle": "Laser scan"
+    },
+    "3D!ownturkey": {
+      "cameraState": {
+        "distance": 14,
+        "perspective": true,
+        "phi": 35,
+        "thetaOffset": 25,
+        "targetOffset": [
+          0,
+          0.5,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 500
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "backgroundColor": "#15171b"
+      },
+      "transforms": {},
+      "topics": {
+        "/turkey/map": {
+          "visible": true,
+          "pointShape": "square",
+          "decayTime": 0,
+          "pointSize": 4,
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "colorField": "error",
+          "minValue": 0,
+          "maxValue": 0.2
+        },
+        "/turkey/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.02,
+          "gradient": [
+            "#2f7de1ff",
+            "#2f7de1ff"
+          ]
+        },
+        "/turkey/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {},
+      "foxglovePanelTitle": "Turkey: own voxel map"
+    },
+    "3D!ownrtabmap": {
+      "cameraState": {
+        "distance": 14,
+        "perspective": true,
+        "phi": 35,
+        "thetaOffset": 25,
+        "targetOffset": [
+          0,
+          0.5,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 500
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "backgroundColor": "#15171b"
+      },
+      "transforms": {},
+      "topics": {
+        "/rtabmap/map": {
+          "visible": true,
+          "pointShape": "square",
+          "decayTime": 0,
+          "pointSize": 2,
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "colorField": "error",
+          "minValue": 0,
+          "maxValue": 0.2
+        },
+        "/rtabmap/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.02,
+          "gradient": [
+            "#e8862eff",
+            "#e8862eff"
+          ]
+        },
+        "/rtabmap/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {},
+      "foxglovePanelTitle": "RTAB-Map: own dense cloud"
+    },
+    "3D!ownorbslam3": {
+      "cameraState": {
+        "distance": 14,
+        "perspective": true,
+        "phi": 35,
+        "thetaOffset": 25,
+        "targetOffset": [
+          0,
+          0.5,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 500
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "backgroundColor": "#15171b"
+      },
+      "transforms": {},
+      "topics": {
+        "/orbslam3/map": {
+          "visible": true,
+          "pointShape": "square",
+          "decayTime": 0,
+          "pointSize": 4,
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "colorField": "error",
+          "minValue": 0,
+          "maxValue": 0.2
+        },
+        "/orbslam3/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.02,
+          "gradient": [
+            "#2ca05aff",
+            "#2ca05aff"
+          ]
+        },
+        "/orbslam3/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {},
+      "foxglovePanelTitle": "ORB-SLAM3: own sparse points"
+    },
+    "3D!sametruth": {
+      "cameraState": {
+        "distance": 14,
+        "perspective": true,
+        "phi": 35,
+        "thetaOffset": 25,
+        "targetOffset": [
+          0,
+          0.5,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 500
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "backgroundColor": "#15171b"
+      },
+      "transforms": {},
+      "topics": {
+        "/groundtruth/reconstruction": {
+          "visible": true,
+          "pointShape": "square",
+          "decayTime": 0,
+          "pointSize": 2,
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "colorField": "error",
+          "minValue": 0,
+          "maxValue": 0.2
+        },
+        "/groundtruth/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.02,
+          "gradient": [
+            "#ffffffff",
+            "#ffffffff"
+          ]
+        },
+        "/groundtruth/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {},
+      "foxglovePanelTitle": "Same method: true path"
+    },
+    "3D!sameturkey": {
+      "cameraState": {
+        "distance": 14,
+        "perspective": true,
+        "phi": 35,
+        "thetaOffset": 25,
+        "targetOffset": [
+          0,
+          0.5,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 500
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "backgroundColor": "#15171b"
+      },
+      "transforms": {},
+      "topics": {
+        "/turkey/reconstruction": {
+          "visible": true,
+          "pointShape": "square",
+          "decayTime": 0,
+          "pointSize": 2,
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "colorField": "error",
+          "minValue": 0,
+          "maxValue": 0.2
+        },
+        "/turkey/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.02,
+          "gradient": [
+            "#2f7de1ff",
+            "#2f7de1ff"
+          ]
+        },
+        "/turkey/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {},
+      "foxglovePanelTitle": "Same method: Turkey path"
+    },
+    "3D!samertabmap": {
+      "cameraState": {
+        "distance": 14,
+        "perspective": true,
+        "phi": 35,
+        "thetaOffset": 25,
+        "targetOffset": [
+          0,
+          0.5,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 500
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "backgroundColor": "#15171b"
+      },
+      "transforms": {},
+      "topics": {
+        "/rtabmap/reconstruction": {
+          "visible": true,
+          "pointShape": "square",
+          "decayTime": 0,
+          "pointSize": 2,
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "colorField": "error",
+          "minValue": 0,
+          "maxValue": 0.2
+        },
+        "/rtabmap/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.02,
+          "gradient": [
+            "#e8862eff",
+            "#e8862eff"
+          ]
+        },
+        "/rtabmap/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {},
+      "foxglovePanelTitle": "Same method: RTAB-Map path"
+    },
+    "3D!sameorbslam3": {
+      "cameraState": {
+        "distance": 14,
+        "perspective": true,
+        "phi": 35,
+        "thetaOffset": 25,
+        "targetOffset": [
+          0,
+          0.5,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 500
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {
+        "backgroundColor": "#15171b"
+      },
+      "transforms": {},
+      "topics": {
+        "/orbslam3/reconstruction": {
+          "visible": true,
+          "pointShape": "square",
+          "decayTime": 0,
+          "pointSize": 2,
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "colorField": "error",
+          "minValue": 0,
+          "maxValue": 0.2
+        },
+        "/orbslam3/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.02,
+          "gradient": [
+            "#2ca05aff",
+            "#2ca05aff"
+          ]
+        },
+        "/orbslam3/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {},
+      "foxglovePanelTitle": "Same method: ORB-SLAM3 path"
+    },
+    "3D!final": {
+      "cameraState": {
+        "distance": 20,
+        "perspective": true,
+        "phi": 50,
+        "thetaOffset": 30,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 5000
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {},
+      "transforms": {},
+      "topics": {
+        "/groundtruth/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#9a9a9aff",
+            "#9a9a9aff"
+          ]
+        },
+        "/turkey/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#2f7de1ff",
+            "#2f7de1ff"
+          ]
+        },
+        "/turkey/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        },
+        "/rtabmap/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#e8862eff",
+            "#e8862eff"
+          ]
+        },
+        "/rtabmap/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        },
+        "/orbslam3/final/path": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.03,
+          "gradient": [
+            "#2ca05aff",
+            "#2ca05aff"
+          ]
+        },
+        "/orbslam3/final/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 0.4
+        }
+      },
+      "layers": {
+        "grid": {
+          "visible": true,
+          "layerId": "foxglove.Grid",
+          "frameId": "map",
+          "size": 20,
+          "divisions": 20,
+          "color": "#80808040"
+        }
+      },
+      "foxglovePanelTitle": "final trajectories"
+    },
+    "Plot!online": {
+      "paths": [
+        {
+          "value": "/turkey/online/error.data",
+          "label": "turkey",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#2f7de1"
+        },
+        {
+          "value": "/rtabmap/online/error.data",
+          "label": "rtabmap",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#e8862e"
+        },
+        {
+          "value": "/orbslam3/online/error.data",
+          "label": "orbslam3",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#2ca05a"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "minYValue": 0,
+      "foxglovePanelTitle": "online: position error [m]"
+    },
+    "Tab!compare": {
+      "activeTabIdx": 0,
+      "tabs": [
+        {
+          "title": "Own maps (blue = on the scan, red = 20 cm off)",
+          "layout": {
+            "direction": "column",
+            "splitPercentage": 50,
+            "first": {
+              "direction": "row",
+              "splitPercentage": 50,
+              "first": "3D!scan",
+              "second": "3D!ownturkey"
+            },
+            "second": {
+              "direction": "row",
+              "splitPercentage": 50,
+              "first": "3D!ownrtabmap",
+              "second": "3D!ownorbslam3"
+            }
+          }
+        },
+        {
+          "title": "Same method, each path",
+          "layout": {
+            "direction": "column",
+            "splitPercentage": 50,
+            "first": {
+              "direction": "row",
+              "splitPercentage": 50,
+              "first": "3D!sametruth",
+              "second": "3D!sameturkey"
+            },
+            "second": {
+              "direction": "row",
+              "splitPercentage": 50,
+              "first": "3D!samertabmap",
+              "second": "3D!sameorbslam3"
+            }
+          }
+        },
+        {
+          "title": "Trajectories",
+          "layout": {
+            "direction": "row",
+            "splitPercentage": 55,
+            "first": "3D!final",
+            "second": "Plot!online"
+          }
+        }
+      ]
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": "Tab!compare"
+}
